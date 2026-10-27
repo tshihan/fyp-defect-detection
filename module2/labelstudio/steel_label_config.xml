@@ -1,0 +1,12 @@
+<View>
+  <Header value="Steel surface defect review — confirm, fix or add bounding boxes"/>
+  <Image name="image" value="$image" zoom="true" zoomControl="true" rotateControl="false"/>
+  <RectangleLabels name="label" toName="image" strokeWidth="2">
+    <Label value="crazing"         background="#E6194B"/>
+    <Label value="inclusion"       background="#3CB44B"/>
+    <Label value="patches"         background="#4363D8"/>
+    <Label value="pitted_surface"  background="#F58231"/>
+    <Label value="rolled-in_scale" background="#911EB4"/>
+    <Label value="scratches"       background="#42D4F4"/>
+  </RectangleLabels>
+</View>

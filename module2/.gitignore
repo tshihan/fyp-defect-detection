@@ -1,0 +1,3 @@
+# Label Studio database, uploads and local credentials
+labelstudio_data/
+.env

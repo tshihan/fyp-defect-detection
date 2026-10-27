@@ -1,0 +1,12 @@
+<View>
+  <Header value="PCB defect review — confirm, fix or add bounding boxes"/>
+  <Image name="image" value="$image" zoom="true" zoomControl="true" rotateControl="false"/>
+  <RectangleLabels name="label" toName="image" strokeWidth="2">
+    <Label value="copper"    background="#E6194B"/>
+    <Label value="mousebite" background="#3CB44B"/>
+    <Label value="open"      background="#4363D8"/>
+    <Label value="pin-hole"  background="#F58231"/>
+    <Label value="short"     background="#911EB4"/>
+    <Label value="spur"      background="#42D4F4"/>
+  </RectangleLabels>
+</View>
