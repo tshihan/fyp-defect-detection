@@ -58,8 +58,15 @@ def predict_batch(model_path, input_dir, conf, output_dir):
         ]
         classes_found = ", ".join(sorted({d["class"] for d in detections})) or "-"
 
+        # image_path, size, model and conf are needed by Module 2 (HITL review export)
+        height, width = img.shape[:2]
         all_results.append({
             "filename": img_path.name,
+            "image_path": str(img_path.resolve()),
+            "image_width": width,
+            "image_height": height,
+            "model": Path(model_path).name,
+            "conf_threshold": conf,
             "output_path": str(out_path),
             "timestamp": datetime.now().isoformat(),
             "processing_time_s": round(elapsed, 3),
