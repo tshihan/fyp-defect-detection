@@ -2,3 +2,6 @@
 labelstudio_data/
 .env
 __pycache__/
+
+# Exported corrections datasets (image copies + labels, regenerate with import_corrections.py)
+corrections/
