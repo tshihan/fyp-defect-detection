@@ -50,6 +50,51 @@ def select_for_review(results, review_min, accept_min, spot_check_rate, manual=(
     return queue, accepted
 
 
+def run_warnings(results, review_min, manual=()):
+    """Problems with a run that would stop it fully feeding the review band or the Label Studio export."""
+    warnings = []
+    run_conf = max((r.get("conf_threshold", 0) for r in results), default=0)
+    if run_conf > review_min:
+        warnings.append(f"inference ran at conf>={run_conf}, so boxes between {review_min} and "
+                        f"{run_conf} were never recorded. Re-run Module 1 with --conf {review_min}.")
+    if any("image_path" not in r for r in results):
+        warnings.append("results.json has no image_path/size fields (older Module 1 run). "
+                        "Re-run Module 1 before exporting to Label Studio.")
+    unknown = set(manual) - {r["filename"] for r in results}
+    if unknown:
+        warnings.append(f"manual filenames not in this run: {', '.join(sorted(unknown))}")
+    return warnings
+
+
+def build_queue_file(results_path, total_images, queue, accepted,
+                     review_min, accept_min, spot_check_rate, seed, excluded=()):
+    """The review_queue.json contents; `excluded` lists flagged images a user chose not to send."""
+    counts = {
+        reason: sum(reason in item["reasons"] for item in queue)
+        for reason in ("low_confidence", "manual", "spot_check")
+    }
+    return {
+        "created_at": datetime.now().isoformat(),
+        "source_results": str(Path(results_path).resolve()),
+        "thresholds": {
+            "review_min": review_min,
+            "accept_min": accept_min,
+            "spot_check_rate": spot_check_rate,
+            "seed": seed,
+        },
+        "summary": {
+            "total_images": total_images,
+            "queued": len(queue),
+            "auto_accepted": len(accepted),
+            "excluded": len(excluded),
+            **counts,
+        },
+        "queue": queue,
+        "auto_accepted": [item["filename"] for item in accepted],
+        "excluded": list(excluded),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Select images from a Module 1 run for human review.")
     parser.add_argument("--results", required=True, help="Path to a Module 1 results.json")
@@ -71,45 +116,17 @@ def main():
     with open(results_path) as f:
         results = json.load(f)
 
-    # Warn about runs that cannot fully feed the review band or the Label Studio export
-    run_conf = max((r.get("conf_threshold", 0) for r in results), default=0)
-    if run_conf > args.review_min:
-        print(f"WARNING: inference ran at conf>={run_conf}, so boxes between {args.review_min} and "
-              f"{run_conf} were never recorded. Re-run Module 1 with --conf {args.review_min}.")
-    if any("image_path" not in r for r in results):
-        print("WARNING: results.json has no image_path/size fields (older Module 1 run). "
-              "Re-run Module 1 before exporting to Label Studio.")
-
-    unknown = set(args.manual) - {r["filename"] for r in results}
-    if unknown:
-        print(f"WARNING: --manual filenames not in this run: {', '.join(sorted(unknown))}")
+    for warning in run_warnings(results, args.review_min, args.manual):
+        print(f"WARNING: {warning}")
 
     queue, accepted = select_for_review(
         results, args.review_min, args.accept_min, args.spot_check, args.manual, args.seed
     )
-
-    counts = {
-        reason: sum(reason in item["reasons"] for item in queue)
-        for reason in ("low_confidence", "manual", "spot_check")
-    }
-    output = {
-        "created_at": datetime.now().isoformat(),
-        "source_results": str(results_path.resolve()),
-        "thresholds": {
-            "review_min": args.review_min,
-            "accept_min": args.accept_min,
-            "spot_check_rate": args.spot_check,
-            "seed": args.seed,
-        },
-        "summary": {
-            "total_images": len(results),
-            "queued": len(queue),
-            "auto_accepted": len(accepted),
-            **counts,
-        },
-        "queue": queue,
-        "auto_accepted": [item["filename"] for item in accepted],
-    }
+    output = build_queue_file(
+        results_path, len(results), queue, accepted,
+        args.review_min, args.accept_min, args.spot_check, args.seed,
+    )
+    counts = output["summary"]
 
     out_path = Path(args.output) if args.output else results_path.parent / "review_queue.json"
     with open(out_path, "w") as f:

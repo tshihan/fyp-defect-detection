@@ -67,7 +67,7 @@ def predict_batch(model_path, input_dir, conf, output_dir):
             "image_height": height,
             "model": Path(model_path).name,
             "conf_threshold": conf,
-            "output_path": str(out_path),
+            "output_path": str(out_path.resolve()),
             "timestamp": datetime.now().isoformat(),
             "processing_time_s": round(elapsed, 3),
             "detections": detections,

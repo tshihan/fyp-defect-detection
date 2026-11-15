@@ -1,7 +1,12 @@
+import os
 import sys
+import json
 import time
 import shutil
 import tempfile
+import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import cv2
@@ -16,6 +21,21 @@ sys.path.insert(0, str(_MODULE1))
 
 from predict_batch_images import predict_batch  # noqa: E402
 from generate_report import generate_report      # noqa: E402
+
+# ── Module 2 path setup ────────────────────────────────────────────────────────
+# select_for_review is stdlib-only, so it runs here; the Label Studio scripts need the
+# SDK in .venv-labelstudio and are run as subprocesses instead.
+_MODULE2 = _ROOT / "module2"
+sys.path.insert(0, str(_MODULE2))
+
+from select_for_review import (  # noqa: E402
+    DEFAULT_ACCEPT_MIN,
+    DEFAULT_REVIEW_MIN,
+    DEFAULT_SPOT_CHECK,
+    build_queue_file,
+    run_warnings,
+    select_for_review,
+)
 
 # ── Page config ────────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -57,6 +77,7 @@ st.markdown(
         }
         .pill-green { background:#dcfce7; color:#15803d; }
         .pill-blue  { background:#dbeafe; color:#1d4ed8; }
+        .pill-gray  { background:#f3f4f6; color:#6b7280; }
         .coming-soon-box {
             background: #f9fafb;
             border: 2px dashed #d1d5db;
@@ -84,10 +105,86 @@ _OUTPUT_DIR = _MODULE1 / "output_images"
 _REPORTS_DIR = _MODULE1 / "reports"
 _IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif"}
 
+_LS_PYTHON = _ROOT / ".venv-labelstudio" / "bin" / "python"
+_LS_ENV = _MODULE2 / ".env"
+_CORRECTIONS_DIR = _MODULE2 / "corrections"
+_LS_PROJECTS = {"PCB": "PCB Defect Review", "Steel Surface": "Steel Defect Review"}
+_LS_DOMAINS = {"PCB": "pcb", "Steel Surface": "steel"}
+
 # ── Session state ──────────────────────────────────────────────────────────────
-for _key in ("batch_results", "pipeline_results", "pipeline_report_path"):
+for _key in ("batch_results", "pipeline_results", "pipeline_report_path",
+             "rq_send_log", "rq_collect_log"):
     if _key not in st.session_state:
         st.session_state[_key] = None
+
+
+# ── Module 2 helpers ───────────────────────────────────────────────────────────
+def _ls_config():
+    """Label Studio URL + API token from module2/.env (created by start_labelstudio.sh).
+
+    Environment variables take precedence, matching module2's load_env().
+    """
+    cfg = {"LS_URL": "http://localhost:8080"}
+    if _LS_ENV.exists():
+        for line in _LS_ENV.read_text().splitlines():
+            if "=" in line and not line.startswith("#"):
+                key, value = line.split("=", 1)
+                cfg[key.strip()] = value.strip()
+    cfg.update({k: os.environ[k] for k in ("LS_URL", "LS_API_TOKEN") if k in os.environ})
+    return cfg
+
+
+def _ls_online(cfg):
+    try:
+        urllib.request.urlopen(cfg["LS_URL"] + "/health", timeout=2)
+        return "LS_API_TOKEN" in cfg
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def _ls_get(cfg, path):
+    req = urllib.request.Request(
+        cfg["LS_URL"] + path, headers={"Authorization": f"Token {cfg['LS_API_TOKEN']}"}
+    )
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return json.load(resp)
+
+
+def _review_progress(cfg, project_title):
+    """(queued, reviewed, skipped) counts for review tasks in a project, or None if it doesn't exist."""
+    projects = _ls_get(cfg, "/api/projects/?page_size=100")["results"]
+    project = next((p for p in projects if p["title"] == project_title), None)
+    if project is None:
+        return None
+    tasks = _ls_get(cfg, f"/api/tasks/?project={project['id']}&page_size=10000")["tasks"]
+    review = [t for t in tasks if "review_reasons" in (t.get("data") or {})]
+    reviewed = sum(t["total_annotations"] > 0 for t in review)
+    skipped = sum(t["total_annotations"] == 0 and t["cancelled_annotations"] > 0 for t in review)
+    return len(review), reviewed, skipped
+
+
+def _run_ls_script(*args):
+    """Run a module2 Label Studio script in .venv-labelstudio; returns (ok, combined output)."""
+    if not _LS_PYTHON.exists():
+        return False, "Label Studio environment not found (.venv-labelstudio). See documentation_fyp2.md §2.2."
+    proc = subprocess.run(
+        [str(_LS_PYTHON), *args], cwd=_ROOT, capture_output=True, text=True, timeout=600
+    )
+    return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
+
+
+def _runs_for_model(model_name):
+    """Module 1 runs (newest first) made with this model that carry the Module 2 fields."""
+    runs = []
+    for run_dir in sorted(_OUTPUT_DIR.iterdir(), reverse=True):
+        results_path = run_dir / "results.json"
+        if not results_path.exists():
+            continue
+        with open(results_path) as f:
+            results = json.load(f)
+        if results and results[0].get("model") == model_name:
+            runs.append((run_dir, results))
+    return runs
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -121,6 +218,12 @@ with st.sidebar:
     )
     st.markdown(
         '<span class="status-pill pill-blue">🔵 Module 1 Active</span>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        '<span class="status-pill pill-green">🟢 Label Studio Online</span>'
+        if _ls_online(_ls_config()) else
+        '<span class="status-pill pill-gray">⚪ Label Studio Offline</span>',
         unsafe_allow_html=True,
     )
 
@@ -411,19 +514,251 @@ st.divider()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# OTHER MODULES (Coming Soon)
+# MODULE 2
 # ═══════════════════════════════════════════════════════════════════════════════
 st.markdown(
-    '<span class="badge badge-gray">MODULE 2 — HUMAN-IN-THE-LOOP CORRECTION</span>',
+    '<span class="badge badge-blue">MODULE 2 — HUMAN-IN-THE-LOOP CORRECTION</span>',
     unsafe_allow_html=True,
 )
-st.markdown(
-    '<div class="coming-soon-box">'
-    "🚧 <strong>Coming Soon</strong> — HITL annotation workflow, Label Studio integration, "
-    "and expert review queue."
-    "</div>",
-    unsafe_allow_html=True,
-)
+
+ls_cfg = _ls_config()
+ls_online = _ls_online(ls_cfg)
+if not ls_online:
+    st.warning(
+        "Label Studio is not running. Start everything with `./start_all.sh` "
+        "(or `./module2/start_labelstudio.sh`), then refresh this page."
+    )
+
+tab4, tab5 = st.tabs(["📋 Review Queue", "✅ Review Progress & Corrections"])
+
+
+# ── Tab 4: Review Queue ────────────────────────────────────────────────────────
+with tab4:
+    st.markdown("#### Build the Review Queue")
+    st.caption(
+        "Pick a Module 1 run, choose which confidence counts as doubtful, then send the "
+        "flagged images to Label Studio with the model's boxes pre-drawn for correction."
+    )
+
+    runs = _runs_for_model(_MODELS[model_choice].name)
+    if not runs:
+        st.info(
+            f"No {model_choice} runs found. Go to **Predict Batch Images** above, set the "
+            f"sidebar Confidence Threshold to **{DEFAULT_REVIEW_MIN:.2f}**, and run inference "
+            "on the built-in dataset."
+        )
+    else:
+        run_dir, results = runs[st.selectbox(
+            "Module 1 run",
+            range(len(runs)),
+            format_func=lambda i: (
+                f"{runs[i][0].name} · {len(runs[i][1])} images · "
+                f"conf ≥ {runs[i][1][0].get('conf_threshold', '?')}"
+            ),
+            key="rq_run",
+        )]
+
+        c1, c2, c3 = st.columns([2, 1, 1], gap="medium")
+        with c1:
+            review_min, accept_min = st.slider(
+                "Doubtful confidence range",
+                min_value=0.05,
+                max_value=1.00,
+                value=(DEFAULT_REVIEW_MIN, DEFAULT_ACCEPT_MIN),
+                step=0.05,
+                format="%.2f",
+                help="Boxes in this range send their image to review. Below it: ignored as "
+                     "noise. Above it: trusted.",
+                key="rq_band",
+            )
+        with c2:
+            spot_check = st.slider(
+                "Random spot check",
+                min_value=0,
+                max_value=30,
+                value=int(DEFAULT_SPOT_CHECK * 100),
+                step=1,
+                format="%d%%",
+                help="Share of auto-accepted images reviewed anyway, to catch missed defects.",
+                key="rq_spot",
+            ) / 100
+        with c3:
+            seed = int(st.number_input("Random seed", value=42, step=1, key="rq_seed"))
+
+        manual = st.multiselect(
+            "Always send these images (manual flag)",
+            [r["filename"] for r in results],
+            key=f"rq_manual_{run_dir.name}",
+        )
+
+        if review_min >= accept_min:
+            st.error("The lower end of the doubtful range must be below the upper end.")
+        else:
+            for warning in run_warnings(results, review_min, manual):
+                st.warning(warning)
+            missing = [r["filename"] for r in results
+                       if r.get("image_path") and not Path(r["image_path"]).exists()]
+            if missing:
+                st.warning(
+                    f"{len(missing)} original image(s) no longer exist (uploaded images are "
+                    "deleted after inference) and will be skipped. Use the built-in dataset."
+                )
+
+            queue, accepted = select_for_review(
+                results, review_min, accept_min, spot_check, manual, seed
+            )
+
+            m1, m2, m3, m4 = st.columns(4, gap="small")
+            with m1:
+                st.metric("Flagged for Review", f"{len(queue)} / {len(results)}")
+            with m2:
+                st.metric("Low Confidence", sum("low_confidence" in q["reasons"] for q in queue))
+            with m3:
+                st.metric("Spot Check", sum("spot_check" in q["reasons"] for q in queue))
+            with m4:
+                st.metric("Auto-accepted", len(accepted))
+
+            if queue:
+                st.markdown("---")
+                st.markdown("**Flagged Images** — untick any you don't want to send")
+                output_paths = {r["filename"]: r["output_path"] for r in results}
+                send = {}
+                COLS = 4
+                for i in range(0, len(queue), COLS):
+                    cols = st.columns(COLS, gap="small")
+                    for col, item in zip(cols, queue[i : i + COLS]):
+                        with col:
+                            if Path(output_paths[item["filename"]]).exists():
+                                st.image(output_paths[item["filename"]], use_container_width=True)
+                            min_conf = (f"{item['min_confidence']:.2f}"
+                                        if item["min_confidence"] is not None else "—")
+                            send[item["filename"]] = st.checkbox(
+                                f"{item['filename'][:22]} · min {min_conf}",
+                                value=True,
+                                help=", ".join(item["reasons"]),
+                                key=f"rq_send_{run_dir.name}_{item['filename']}",
+                            )
+                            st.caption(", ".join(item["reasons"]))
+
+                to_send = [q for q in queue if send[q["filename"]]]
+                excluded = [q["filename"] for q in queue if not send[q["filename"]]]
+
+                b1, b2 = st.columns([1, 1], gap="small")
+                with b1:
+                    send_clicked = st.button(
+                        f"📤 Send {len(to_send)} image(s) to Label Studio",
+                        type="primary",
+                        disabled=not ls_online or not to_send,
+                        key="rq_send_btn",
+                    )
+                with b2:
+                    st.link_button("Open Label Studio ↗", ls_cfg["LS_URL"], key="rq_open_ls_1")
+
+                if send_clicked:
+                    queue_path = run_dir / "review_queue.json"
+                    queue_file = build_queue_file(
+                        run_dir / "results.json", len(results), to_send, accepted,
+                        review_min, accept_min, spot_check, seed, excluded,
+                    )
+                    with open(queue_path, "w") as f:
+                        json.dump(queue_file, f, indent=2)
+                    with st.spinner("Sending to Label Studio…"):
+                        ok, log = _run_ls_script(
+                            "module2/export_to_labelstudio.py", "--queue", str(queue_path)
+                        )
+                    st.session_state.rq_send_log = (ok, log)
+
+                if st.session_state.rq_send_log:
+                    ok, log = st.session_state.rq_send_log
+                    (st.success if ok else st.error)(
+                        "Sent — open Label Studio to start reviewing." if ok else "Export failed."
+                    )
+                    st.code(log, language=None)
+
+
+# ── Tab 5: Review Progress & Corrections ───────────────────────────────────────
+with tab5:
+    st.markdown("#### Review Progress & Corrections")
+    st.caption(
+        "Track how many flagged images have been reviewed in Label Studio, then collect the "
+        "submitted corrections as a YOLO dataset in `module2/corrections/`."
+    )
+
+    project_title = _LS_PROJECTS[model_choice]
+    progress = _review_progress(ls_cfg, project_title) if ls_online else None
+
+    if ls_online and progress is None:
+        st.info(
+            f"Project '{project_title}' not found. Create it with "
+            "`.venv-labelstudio/bin/python module2/setup_labelstudio_projects.py`."
+        )
+    elif progress:
+        queued, reviewed, skipped = progress
+        m1, m2, m3, m4 = st.columns(4, gap="small")
+        with m1:
+            st.metric("In Review Queue", queued)
+        with m2:
+            st.metric("Reviewed", reviewed)
+        with m3:
+            st.metric("Skipped", skipped)
+        with m4:
+            st.metric("Remaining", queued - reviewed - skipped)
+        if queued:
+            st.progress((reviewed + skipped) / queued)
+
+        b1, b2 = st.columns([1, 1], gap="small")
+        with b1:
+            collect_clicked = st.button(
+                f"📥 Collect {reviewed} Correction(s)",
+                type="primary",
+                disabled=not reviewed,
+                key="rq_collect_btn",
+            )
+        with b2:
+            st.link_button("Open Label Studio ↗", ls_cfg["LS_URL"], key="rq_open_ls_2")
+
+        if collect_clicked:
+            with st.spinner("Collecting corrections…"):
+                ok, log = _run_ls_script(
+                    "module2/import_corrections.py", "--domain", _LS_DOMAINS[model_choice]
+                )
+            st.session_state.rq_collect_log = (ok, log)
+
+        if st.session_state.rq_collect_log:
+            ok, log = st.session_state.rq_collect_log
+            (st.success if ok else st.error)("Corrections collected." if ok else "Collection failed.")
+            st.code(log, language=None)
+
+    # Latest corrections export for this model
+    exports = sorted(_CORRECTIONS_DIR.glob(f"*/{_LS_DOMAINS[model_choice]}/manifest.json"), reverse=True)
+    if exports:
+        with open(exports[0]) as f:
+            manifest = json.load(f)
+        st.markdown("---")
+        st.markdown(f"**Latest corrections** · `{exports[0].parent.relative_to(_ROOT)}`")
+        if manifest:
+            corrected = sum(not m["unchanged"] for m in manifest)
+            st.caption(f"{len(manifest)} image(s) · {corrected} corrected · "
+                       f"{len(manifest) - corrected} accepted as-is")
+            st.dataframe(
+                [{
+                    "Image": m["filename"],
+                    "Reviewer": m["reviewer"],
+                    "Model boxes": m["predicted_boxes"],
+                    "Final boxes": m["final_boxes"],
+                    "Kept": m["boxes_kept"],
+                    "Removed / changed": m["boxes_removed_or_changed"],
+                    "Added / changed": m["boxes_added_or_changed"],
+                    "Reasons": m["review_reasons"],
+                } for m in manifest],
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.caption("No reviewed images in this export.")
+
+
+st.divider()
 
 st.markdown(
     '<span class="badge badge-gray">MODULE 3 — REPORT GENERATION</span>',
