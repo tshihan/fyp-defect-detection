@@ -30,6 +30,10 @@ set -a; source "$ENV_FILE"; set +a
 export LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED=true
 export LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT="$REPO_ROOT"
 
+# Skip the 3-day-inactivity / 8-day-max auto logout (server is localhost-only);
+# the login cookie still expires after Django's default 2 weeks
+export INACTIVITY_SESSION_TIMEOUT_ENABLED=0
+
 echo "Label Studio → $LS_URL   (login: $LS_USERNAME, password in module2/.env)"
 exec "$LS_BIN" start \
   --data-dir "$MODULE2_DIR/labelstudio_data" \
