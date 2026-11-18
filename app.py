@@ -1,12 +1,14 @@
 import os
+import re
 import sys
 import json
 import time
-import shutil
-import tempfile
+import shlex
+import signal
 import subprocess
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -35,6 +37,15 @@ from select_for_review import (  # noqa: E402
     build_queue_file,
     run_warnings,
     select_for_review,
+)
+from dataset_config import REGISTRY_PATH, RETRAIN_RUNS_DIR  # noqa: E402
+from retrain import (  # noqa: E402  (ultralytics is only imported when training)
+    MAX_CLASS_AP50_DROP,
+    MAX_MAP50_DROP,
+    MIN_CLASS_BOXES,
+    latest_control,
+    load_registry,
+    plan_dataset,
 )
 
 # ── Page config ────────────────────────────────────────────────────────────────
@@ -101,6 +112,9 @@ _INPUT_DIRS = {
     "PCB": _MODULE1 / "input_images" / "pcb",
     "Steel Surface": _MODULE1 / "input_images" / "steel",
 }
+_INPUT_ROOT = _MODULE1 / "input_images"
+# Uploaded images are kept here (inside the repo) so Label Studio can still serve them for review
+_UPLOADS_DIR = _INPUT_ROOT / "uploads"
 _OUTPUT_DIR = _MODULE1 / "output_images"
 _REPORTS_DIR = _MODULE1 / "reports"
 _IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif"}
@@ -110,6 +124,15 @@ _LS_ENV = _MODULE2 / ".env"
 _CORRECTIONS_DIR = _MODULE2 / "corrections"
 _LS_PROJECTS = {"PCB": "PCB Defect Review", "Steel Surface": "Steel Defect Review"}
 _LS_DOMAINS = {"PCB": "pcb", "Steel Surface": "steel"}
+
+# Phase 6: the current model per domain comes from module1/models/registry.json (written by
+# module2/retrain.py when a retrained model is promoted); fall back to the v1 *_best.pt files.
+_REGISTRY = json.loads(REGISTRY_PATH.read_text()) if REGISTRY_PATH.exists() else {}
+_MODELS = {
+    label: _MODULE1 / "models" / _REGISTRY.get(domain, {}).get("current", _MODELS[label].name)
+    for label, domain in _LS_DOMAINS.items()
+}
+_RETRAIN_JOB = RETRAIN_RUNS_DIR / "job.json"
 
 # ── Session state ──────────────────────────────────────────────────────────────
 for _key in ("batch_results", "pipeline_results", "pipeline_report_path",
@@ -173,8 +196,9 @@ def _run_ls_script(*args):
     return proc.returncode == 0, (proc.stdout + proc.stderr).strip()
 
 
-def _runs_for_model(model_name):
-    """Module 1 runs (newest first) made with this model that carry the Module 2 fields."""
+def _runs_for_domain(domain):
+    """Module 1 runs (newest first) made with any version of this domain's model
+    (pcb_best.pt, pcb_v2.pt, …) — same name rule export_to_labelstudio uses."""
     runs = []
     for run_dir in sorted(_OUTPUT_DIR.iterdir(), reverse=True):
         results_path = run_dir / "results.json"
@@ -182,9 +206,109 @@ def _runs_for_model(model_name):
             continue
         with open(results_path) as f:
             results = json.load(f)
-        if results and results[0].get("model") == model_name:
+        if results and domain in (results[0].get("model") or "").lower():
             runs.append((run_dir, results))
     return runs
+
+
+def _count_images(folder):
+    return sum(p.suffix.lower() in _IMAGE_EXT for p in folder.iterdir())
+
+
+def _input_folders(model_choice):
+    """Folders in module1/input_images/ for this model: e.g. pcb/, pcb_pool/, pcb_<anything>/."""
+    domain = _LS_DOMAINS[model_choice]
+    folders = sorted(
+        p for p in _INPUT_ROOT.iterdir()
+        if p.is_dir() and (p.name == domain or p.name.startswith(domain + "_"))
+    ) if _INPUT_ROOT.exists() else []
+    return folders or [_INPUT_DIRS[model_choice]]
+
+
+def _save_uploads(uploaded_files, model_choice):
+    """Write uploaded images to input_images/uploads/<domain>_<timestamp>/ and return that folder."""
+    folder = _UPLOADS_DIR / f"{_LS_DOMAINS[model_choice]}_{datetime.now():%Y-%m-%d_%H%M%S}"
+    folder.mkdir(parents=True, exist_ok=True)
+    for uf in uploaded_files:
+        (folder / Path(uf.name).name).write_bytes(uf.getvalue())
+    return folder
+
+
+# ── Retraining job (Phase 6) ───────────────────────────────────────────────────
+# Training takes ~1 h, so retrain.py runs as a detached background process. Its state lives in
+# module2/retrain_runs/job.json + a log file, so it survives page refreshes and app restarts.
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def _job_read():
+    try:
+        return json.loads(_RETRAIN_JOB.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def _job_log(job):
+    try:
+        return Path(job["log"]).read_text(errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
+def _job_exit(job):
+    """Exit status written by the job's wrapper shell ('0', '1', 'stopped'), or None if not finished."""
+    m = re.search(r"__EXIT__ (\S+)", _job_log(job))
+    return m.group(1) if m else None
+
+
+def _job_running(job):
+    if _job_exit(job) is not None:
+        return False
+    try:
+        done, _ = os.waitpid(job["pid"], os.WNOHANG)  # reaps it if it is our child
+        return done == 0
+    except ChildProcessError:  # started by an earlier app process — just probe the pid
+        try:
+            os.kill(job["pid"], 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+
+def _job_start(domain, kind, epochs):
+    RETRAIN_RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    started = datetime.now()
+    log = RETRAIN_RUNS_DIR / f"{domain}_{kind}_{started:%Y-%m-%d_%H%M%S}.log"
+    cmd = [sys.executable, "-u", "module2/retrain.py", "--domain", domain, "--epochs", str(epochs)]
+    if kind == "control":
+        cmd.append("--control")
+    script = f'{shlex.join(cmd)} > {shlex.quote(str(log))} 2>&1; echo "__EXIT__ $?" >> {shlex.quote(str(log))}'
+    proc = subprocess.Popen(["/bin/sh", "-c", script], cwd=_ROOT, start_new_session=True)
+    _RETRAIN_JOB.write_text(json.dumps({
+        "pid": proc.pid, "domain": domain, "kind": kind, "epochs": epochs,
+        "log": str(log), "started": started.isoformat(timespec="seconds"),
+    }, indent=2))
+
+
+def _job_stop(job):
+    try:
+        os.killpg(job["pid"], signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    with open(job["log"], "a") as f:
+        f.write("\n__EXIT__ stopped\n")
+
+
+def _job_tail(job, n=14):
+    text = _ANSI.sub("", _job_log(job)[-30000:])
+    lines = [ln.rstrip() for ln in re.split(r"[\r\n]+", text)
+             if ln.strip() and not ln.startswith("__EXIT__")]
+    return "\n".join(lines[-n:])
+
+
+def _fmt_change(base, new, key):
+    return f"{base[key]:.3f} → {new[key]:.3f} ({new[key] - base[key]:+.3f})"
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -197,8 +321,18 @@ with st.sidebar:
     model_choice = st.selectbox(
         "Detection Model",
         list(_MODELS.keys()),
-        help="PCB → pcb_best.pt · Steel Surface → steel_best.pt",
+        help=" · ".join(f"{k} → {v.name}" for k, v in _MODELS.items())
+             + " (the current version from module1/models/registry.json)",
     )
+
+    _folders = {p.name: p for p in _input_folders(model_choice)}
+    input_folder = _folders[st.selectbox(
+        "Input Folder",
+        list(_folders),
+        format_func=lambda n: f"{n}  ({_count_images(_folders[n]) if _folders[n].exists() else 0} images)",
+        help="Folders in module1/input_images/ for this model, e.g. the sample images "
+             "or the production pool (*_pool) used for retraining.",
+    )]
 
     conf_threshold = st.slider(
         "Confidence Threshold",
@@ -231,7 +365,7 @@ with st.sidebar:
     st.markdown("**Loaded Weights**")
     st.caption(f"`{_MODELS[model_choice].name}`")
     st.markdown("**Input Dataset**")
-    st.caption(f"`input_images/{model_choice.lower().replace(' ', '_')}/`")
+    st.caption(f"`input_images/{input_folder.name}/`")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -264,12 +398,13 @@ tab1, tab2, tab3 = st.tabs([
 with tab1:
     st.markdown("#### Batch Image Prediction")
     st.caption(
-        "Run YOLO inference on the built-in dataset or your own uploaded images. "
+        "Run YOLO inference on the selected input folder or your own uploaded images "
+        "(uploads are kept in `module1/input_images/uploads/` so they can be reviewed). "
         "Results are saved to `module1/output_images/`."
     )
 
     uploaded_files = st.file_uploader(
-        "Upload custom images (leave empty to use built-in dataset)",
+        "Upload custom images (leave empty to use the selected input folder)",
         type=["jpg", "jpeg", "png", "bmp", "tiff"],
         accept_multiple_files=True,
         key="batch_uploader",
@@ -298,13 +433,7 @@ with tab1:
     run_batch = st.button("▶ Run Batch Inference", type="primary", key="run_batch")
 
     if run_batch:
-        if uploaded_files:
-            tmp_dir = Path(tempfile.mkdtemp())
-            for uf in uploaded_files:
-                (tmp_dir / uf.name).write_bytes(uf.read())
-            input_dir = tmp_dir
-        else:
-            input_dir = _INPUT_DIRS[model_choice]
+        input_dir = _save_uploads(uploaded_files, model_choice) if uploaded_files else input_folder
 
         with st.spinner(f"Running {model_choice} inference…"):
             results = predict_batch(
@@ -313,9 +442,6 @@ with tab1:
                 conf_threshold,
                 str(_OUTPUT_DIR),
             )
-
-        if uploaded_files:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
         if results:
             st.session_state.batch_results = results
@@ -382,7 +508,7 @@ with tab2:
     run_conveyor = st.button("▶ Start Conveyor", type="primary", key="run_conveyor")
 
     if run_conveyor:
-        input_dir = _INPUT_DIRS[model_choice]
+        input_dir = input_folder
         image_paths = sorted(
             p for p in input_dir.iterdir() if p.suffix.lower() in _IMAGE_EXT
         )
@@ -456,7 +582,7 @@ with tab3:
     run_pipeline = st.button("▶ Run Full Pipeline", type="primary", key="run_pipeline")
 
     if run_pipeline:
-        input_dir = _INPUT_DIRS[model_choice]
+        input_dir = input_folder
         model_path = _MODELS[model_choice]
 
         with st.spinner("Step 1 / 2 — Running batch inference…"):
@@ -529,7 +655,9 @@ if not ls_online:
         "(or `./module2/start_labelstudio.sh`), then refresh this page."
     )
 
-tab4, tab5 = st.tabs(["📋 Review Queue", "✅ Review Progress & Corrections"])
+tab4, tab5, tab6 = st.tabs(
+    ["📋 Review Queue", "✅ Review Progress & Corrections", "🔁 Retrain Model"]
+)
 
 
 # ── Tab 4: Review Queue ────────────────────────────────────────────────────────
@@ -540,19 +668,21 @@ with tab4:
         "flagged images to Label Studio with the model's boxes pre-drawn for correction."
     )
 
-    runs = _runs_for_model(_MODELS[model_choice].name)
+    runs = _runs_for_domain(_LS_DOMAINS[model_choice])
     if not runs:
         st.info(
             f"No {model_choice} runs found. Go to **Predict Batch Images** above, set the "
             f"sidebar Confidence Threshold to **{DEFAULT_REVIEW_MIN:.2f}**, and run inference "
-            "on the built-in dataset."
+            "on an input folder (e.g. the production pool) or uploaded images."
         )
     else:
         run_dir, results = runs[st.selectbox(
             "Module 1 run",
             range(len(runs)),
             format_func=lambda i: (
-                f"{runs[i][0].name} · {len(runs[i][1])} images · "
+                f"{runs[i][0].name} · "
+                f"{Path(runs[i][1][0].get('image_path', '?')).parent.name} · "
+                f"{len(runs[i][1])} images · "
                 f"conf ≥ {runs[i][1][0].get('conf_threshold', '?')}"
             ),
             key="rq_run",
@@ -600,8 +730,8 @@ with tab4:
                        if r.get("image_path") and not Path(r["image_path"]).exists()]
             if missing:
                 st.warning(
-                    f"{len(missing)} original image(s) no longer exist (uploaded images are "
-                    "deleted after inference) and will be skipped. Use the built-in dataset."
+                    f"{len(missing)} original image(s) no longer exist (moved or deleted, or "
+                    "uploaded before uploads were kept) and will be skipped. Re-run inference."
                 )
 
             queue, accepted = select_for_review(
@@ -756,6 +886,182 @@ with tab5:
             )
         else:
             st.caption("No reviewed images in this export.")
+
+
+# ── Tab 6: Retrain Model ───────────────────────────────────────────────────────
+with tab6:
+    rt_domain = _LS_DOMAINS[model_choice]
+    st.markdown("#### Retrain Model")
+    st.caption(
+        "Fine-tune the current model on its training set plus the collected corrections, test the "
+        "old and new model on the same fixed test split, and keep the new one only if it passes "
+        "every check. Runs `module2/retrain.py` in the background (~1 h for 30 epochs)."
+    )
+
+    rt_entry = load_registry()[rt_domain]
+    rt_current = rt_entry["current"]
+
+    # Model versions
+    st.markdown("**Model versions**")
+    st.dataframe(
+        [{
+            "Version": f"v{v['version']}",
+            "File": v["file"],
+            "Current": "✅" if v["file"] == rt_current else "",
+            "Test mAP50-95": (v.get("test_metrics") or {}).get("mAP50_95"),
+            "Test mAP50": (v.get("test_metrics") or {}).get("mAP50"),
+            "Precision": (v.get("test_metrics") or {}).get("precision"),
+            "Recall": (v.get("test_metrics") or {}).get("recall"),
+            "Source": v["source"],
+        } for v in rt_entry["versions"]],
+        width="stretch",
+        hide_index=True,
+    )
+    if any(v.get("test_metrics") is None for v in rt_entry["versions"]):
+        st.caption("v1 test scores are measured on this Mac during the first control or retrain run.")
+
+    # Training data for the next run
+    st.markdown("**Training data for the next run**")
+    try:
+        rt_plan, _, _ = plan_dataset(rt_domain)
+    except SystemExit as e:
+        rt_plan = None
+        st.warning(str(e))
+
+    if rt_plan:
+        skipped = rt_plan["corrections_skipped"]
+        n_skipped = sum(len(v) for v in skipped.values())
+        d1, d2, d3, d4, d5 = st.columns(5, gap="small")
+        with d1:
+            st.metric("Usable corrections", rt_plan["corrections_used"])
+        with d2:
+            st.metric("Skipped (leakage)", n_skipped)
+        with d3:
+            st.metric("Train images", rt_plan["train_images"])
+        with d4:
+            st.metric("Val images", rt_plan["val_images"],
+                      help=f"Production pool of {rt_plan['pool_size']} held out")
+        with d5:
+            st.metric("Test images (fixed)", rt_plan["test_images"])
+        if not rt_plan["pool_size"]:
+            st.info("No production pool yet — run `.venv/bin/python module2/make_production_pool.py`.")
+        if n_skipped:
+            with st.expander(f"⚠️ {n_skipped} correction(s) skipped — these images are in the "
+                             "test or validation split and would inflate the scores"):
+                for split, files in skipped.items():
+                    if files:
+                        st.markdown(f"**{split.replace('_', ' ')}:** " + ", ".join(f"`{f}`" for f in files))
+        if not rt_plan["corrections_used"]:
+            st.caption("No usable corrections yet. Run Module 1 on the production pool folder "
+                       f"(`{rt_domain}_pool`), review the flagged images, then collect corrections.")
+
+    # Start a run
+    rt_job = _job_read()
+    rt_busy = bool(rt_job) and _job_running(rt_job)
+    rt_control = latest_control(rt_entry, rt_current)
+
+    st.markdown("**Run**")
+    r1, r2, r3 = st.columns([1, 1.3, 1.6], gap="small")
+    with r1:
+        rt_epochs = int(st.number_input("Epochs", min_value=1, max_value=300, value=30, step=5,
+                                        key="rt_epochs"))
+    with r2:
+        st.write("")
+        rt_control_clicked = st.button(
+            "🧪 Run Control (no corrections)", disabled=rt_busy or not rt_plan, key="rt_control_btn",
+            help="Same training without corrections, to measure what extra training alone does. "
+                 "Never promoted.",
+        )
+    with r3:
+        st.write("")
+        rt_retrain_clicked = st.button(
+            f"🔁 Retrain with {rt_plan['corrections_used'] if rt_plan else 0} Correction(s)",
+            type="primary",
+            disabled=rt_busy or not rt_plan or not rt_plan["corrections_used"],
+            key="rt_retrain_btn",
+        )
+    if rt_control:
+        same = rt_control["hyperparameters"]["epochs"] == rt_epochs
+        st.caption(f"Control for `{rt_current}`: `{rt_control['run']}` "
+                   f"({rt_control['hyperparameters']['epochs']} epochs)"
+                   + ("" if same else " — ⚠️ different epochs from the run you are about to start"))
+    else:
+        st.caption(f"No control run yet for `{rt_current}`. Run it first, with the same epochs, so "
+                   "the retrain result can be compared against extra training alone.")
+
+    if rt_control_clicked or rt_retrain_clicked:
+        _job_start(rt_domain, "control" if rt_control_clicked else "retrain", rt_epochs)
+        st.session_state.rt_was_running = True
+        st.rerun()
+
+    # Job status (auto-refreshes every 5 s while a run is going)
+    @st.fragment(run_every=5 if rt_busy else None)
+    def _retrain_status():
+        job = _job_read()
+        if not job:
+            return
+        running = _job_running(job)
+        if not running and st.session_state.get("rt_was_running"):
+            st.session_state.rt_was_running = False
+            st.rerun(scope="app")  # refresh versions/history once the run ends
+        label = f"{job['kind']} run · {job['domain']} · {job['epochs']} epochs · started {job['started']}"
+        if running:
+            st.session_state.rt_was_running = True
+            st.info(f"⏳ Running: {label}")
+            st.code(_job_tail(job) or "starting…", language=None)
+            if st.button("⏹ Stop", key="rt_stop_btn"):
+                _job_stop(job)
+                st.rerun(scope="app")
+        else:
+            status = _job_exit(job)
+            if status == "0":
+                st.success(f"Finished: {label}")
+            elif status == "stopped":
+                st.warning(f"Stopped: {label}")
+            else:
+                st.error(f"Failed (exit {status}): {label}")
+            with st.expander("Log (last lines)", expanded=status not in ("0", "stopped")):
+                st.code(_job_tail(job, 30), language=None)
+
+    _retrain_status()
+
+    # Run history
+    rt_runs = list(reversed(rt_entry["runs"]))
+    if rt_runs:
+        st.markdown("---")
+        st.markdown("**Run history**")
+        st.dataframe(
+            [{
+                "Run": r["run"],
+                "Type": r.get("kind", "retrain"),
+                "Base model": r["base_model"],
+                "Epochs": r["hyperparameters"]["epochs"],
+                "Corrections": r["data"]["corrections_used"],
+                "Test mAP50-95": _fmt_change(r["test_metrics_base"], r["test_metrics_new"], "mAP50_95"),
+                "Test mAP50": _fmt_change(r["test_metrics_base"], r["test_metrics_new"], "mAP50"),
+                "Result": ("control" if r.get("kind") == "control"
+                           else f"✅ promoted → {r['promoted_as']}" if r["promoted"] else "❌ rejected"),
+                "Minutes": r["train_minutes"],
+            } for r in rt_runs],
+            width="stretch",
+            hide_index=True,
+        )
+
+        rt_pick = st.selectbox("Run details", range(len(rt_runs)),
+                               format_func=lambda i: rt_runs[i]["run"], key="rt_detail")
+        run = rt_runs[rt_pick]
+        for c in run.get("promotion_checks", []):
+            st.markdown(f"{'✅' if c['passed'] else '❌'} **{c['check']}** — {c['detail']}")
+        ctrl = next((r for r in rt_entry["runs"] if r["run"] == run.get("compared_control_run")), None)
+        if ctrl:
+            cm, nm = ctrl["test_metrics_new"], run["test_metrics_new"]
+            st.markdown(f"**vs control** `{ctrl['run']}` (same training, no corrections): "
+                        f"mAP50-95 {_fmt_change(cm, nm, 'mAP50_95')}, mAP50 {_fmt_change(cm, nm, 'mAP50')}")
+        st.caption(
+            f"Promotion rule: mAP50-95 must not drop · mAP50 may drop at most {MAX_MAP50_DROP} · "
+            f"no class AP50 may drop more than {MAX_CLASS_AP50_DROP} (classes with ≥{MIN_CLASS_BOXES} "
+            "test boxes). All scores are on the fixed test split."
+        )
 
 
 st.divider()

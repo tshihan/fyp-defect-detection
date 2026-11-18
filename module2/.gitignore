@@ -5,3 +5,6 @@ __pycache__/
 
 # Exported corrections datasets (image copies + labels, regenerate with import_corrections.py)
 corrections/
+
+# Retraining runs (data lists, weights, eval output — regenerate with retrain.py)
+retrain_runs/
