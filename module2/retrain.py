@@ -137,6 +137,8 @@ def plan_dataset(domain, corrections_dir=CORRECTIONS_DIR, use_corrections=True):
         "corrections_replacing_train_labels": len(overrides),
         "corrections_skipped": {k: sorted(v) for k, v in skipped.items()},
         "corrections_exports": sorted({c["export"] for c in used.values()}),
+        "corrections_per_export": {e: sum(c["export"] == e for c in used.values())
+                                   for e in sorted({c["export"] for c in used.values()})},
         "train_images": len(train_list),
         "val_images": len(val_list),
         "test_images": len(test),
@@ -241,6 +243,18 @@ def promotion_checks(base, new, box_counts):
     return checks
 
 
+def new_corrections(summary, entry):
+    """How many usable corrections the current model was NOT trained on.
+
+    Corrections accumulate (every retrain trains on all of them), so only exports that are not
+    part of the run that produced the current model count as new. A re-corrected image lands in
+    a newer export, so it counts as new too.
+    """
+    producer = next((r for r in entry["runs"] if r.get("promoted_as") == entry["current"]), None)
+    seen = set(producer["data"]["corrections_exports"]) if producer else set()
+    return sum(n for export, n in summary.get("corrections_per_export", {}).items() if export not in seen)
+
+
 def latest_control(entry, base_file):
     """Most recent control run (no corrections) from the same base model, if any."""
     return next((r for r in reversed(entry["runs"])
@@ -263,8 +277,10 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
                                                    if control else ""))
     data = build_dataset(domain, corrections_dir, run_dir, use_corrections=not control)
     sk = data["corrections_skipped"]
+    data["corrections_new"] = new_corrections(data, entry)
     print(f"  corrections: {data['corrections_found']} found, {data['corrections_used']} used "
-          f"({data['corrections_replacing_train_labels']} replace existing train labels)")
+          f"({data['corrections_new']} new since {base_file}, "
+          f"{data['corrections_replacing_train_labels']} replace existing train labels)")
     for split, files in sk.items():
         if files:
             print(f"  ! skipped {len(files)} correction(s) of {split.replace('_', ' ')} images "
@@ -276,10 +292,11 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
     if dry_run:
         print("  dry run — dataset files written, no training.")
         return
-    if not control and data["corrections_used"] < min_corrections:
+    if not control and data["corrections_new"] < min_corrections:
         shutil.rmtree(run_dir)
-        raise SystemExit(f"  only {data['corrections_used']} usable correction(s), need at least "
-                         f"{min_corrections} (--min-corrections). Nothing trained.")
+        raise SystemExit(f"  only {data['corrections_new']} new correction(s) since {base_file}, need at "
+                         f"least {min_corrections} (--min-corrections). Retraining on the same data "
+                         f"again would not add anything. Nothing trained.")
 
     device = pick_device(device)
     data_yaml = run_dir / "data.yaml"
@@ -361,7 +378,7 @@ def main():
     parser.add_argument("--corrections-dir", type=Path, default=CORRECTIONS_DIR,
                         help="Folder of import_corrections.py exports (default module2/corrections)")
     parser.add_argument("--min-corrections", type=int, default=1,
-                        help="Refuse to train with fewer usable corrections than this")
+                        help="Refuse to train with fewer NEW corrections (since the current model) than this")
     parser.add_argument("--dry-run", action="store_true", help="Build the dataset and report, do not train")
     parser.add_argument("--no-promote", action="store_true", help="Evaluate but never promote the new model")
     parser.add_argument("--control", action="store_true",

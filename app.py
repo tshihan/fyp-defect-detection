@@ -45,6 +45,7 @@ from retrain import (  # noqa: E402  (ultralytics is only imported when training
     MIN_CLASS_BOXES,
     latest_control,
     load_registry,
+    new_corrections,
     plan_dataset,
 )
 
@@ -928,12 +929,16 @@ with tab6:
         rt_plan = None
         st.warning(str(e))
 
+    rt_new = 0
     if rt_plan:
+        rt_new = new_corrections(rt_plan, rt_entry)
         skipped = rt_plan["corrections_skipped"]
         n_skipped = sum(len(v) for v in skipped.values())
         d1, d2, d3, d4, d5 = st.columns(5, gap="small")
         with d1:
-            st.metric("Usable corrections", rt_plan["corrections_used"])
+            st.metric("Usable corrections", rt_plan["corrections_used"],
+                      delta=f"{rt_new} new", delta_color="normal" if rt_new else "off",
+                      help=f"All corrections are used in every retrain. 'New' = not yet in {rt_current}.")
         with d2:
             st.metric("Skipped (leakage)", n_skipped)
         with d3:
@@ -954,6 +959,10 @@ with tab6:
         if not rt_plan["corrections_used"]:
             st.caption("No usable corrections yet. Run Module 1 on the production pool folder "
                        f"(`{rt_domain}_pool`), review the flagged images, then collect corrections.")
+        elif not rt_new:
+            st.caption(f"All {rt_plan['corrections_used']} corrections are already in `{rt_current}`. "
+                       "Retraining on the same data would not add anything — collect new corrections "
+                       "first. They stay in the training data for every future retrain.")
 
     # Start a run
     rt_job = _job_read()
@@ -975,9 +984,11 @@ with tab6:
     with r3:
         st.write("")
         rt_retrain_clicked = st.button(
-            f"🔁 Retrain with {rt_plan['corrections_used'] if rt_plan else 0} Correction(s)",
+            f"🔁 Retrain with {rt_new} New Correction(s)",
             type="primary",
-            disabled=rt_busy or not rt_plan or not rt_plan["corrections_used"],
+            disabled=rt_busy or not rt_plan or not rt_new,
+            help=f"Trains on all {rt_plan['corrections_used'] if rt_plan else 0} correction(s), "
+                 f"{rt_new} of which are new since {rt_current}.",
             key="rt_retrain_btn",
         )
     if rt_control:

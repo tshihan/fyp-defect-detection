@@ -1,0 +1,224 @@
+{
+  "pcb": {
+    "current": "pcb_best.pt",
+    "versions": [
+      {
+        "version": 1,
+        "file": "pcb_best.pt",
+        "source": "original training (Lightning AI, Tesla T4)",
+        "test_metrics": null
+      }
+    ],
+    "runs": []
+  },
+  "steel": {
+    "current": "steel_v2.pt",
+    "versions": [
+      {
+        "version": 1,
+        "file": "steel_best.pt",
+        "source": "original training (Lightning AI, Tesla T4)",
+        "test_metrics": {
+          "mAP50": 0.7214,
+          "mAP50_95": 0.3927,
+          "precision": 0.6958,
+          "recall": 0.6748,
+          "per_class_AP50": {
+            "crazing": 0.3559,
+            "inclusion": 0.7756,
+            "patches": 0.9415,
+            "pitted_surface": 0.8697,
+            "rolled-in_scale": 0.4477,
+            "scratches": 0.9378
+          }
+        }
+      },
+      {
+        "version": 2,
+        "file": "steel_v2.pt",
+        "source": "fine-tuned from steel_best.pt with 78 correction(s)",
+        "test_metrics": {
+          "mAP50": 0.7205,
+          "mAP50_95": 0.3986,
+          "precision": 0.6415,
+          "recall": 0.759,
+          "per_class_AP50": {
+            "crazing": 0.3739,
+            "inclusion": 0.7743,
+            "patches": 0.9491,
+            "pitted_surface": 0.8504,
+            "rolled-in_scale": 0.4304,
+            "scratches": 0.945
+          }
+        },
+        "created_at": "2026-11-18T16:21:52"
+      }
+    ],
+    "runs": [
+      {
+        "run": "steel_control_2026-11-18_155042",
+        "kind": "control",
+        "started_at": "2026-11-18T15:50:42",
+        "base_model": "steel_best.pt",
+        "device": "0",
+        "train_minutes": 14.9,
+        "hyperparameters": {
+          "epochs": 30,
+          "lr0": 0.001,
+          "optimizer": "AdamW",
+          "batch": 16,
+          "imgsz": 640,
+          "patience": 25,
+          "close_mosaic": 15,
+          "seed": 42
+        },
+        "data": {
+          "corrections_found": 0,
+          "corrections_used": 0,
+          "corrections_replacing_train_labels": 0,
+          "corrections_skipped": {
+            "test_split": [],
+            "validation_split": []
+          },
+          "corrections_exports": [],
+          "train_images": 1260,
+          "val_images": 260,
+          "test_images": 179,
+          "pool_size": 100
+        },
+        "test_metrics_base": {
+          "mAP50": 0.7214,
+          "mAP50_95": 0.3927,
+          "precision": 0.6958,
+          "recall": 0.6748,
+          "per_class_AP50": {
+            "crazing": 0.3559,
+            "inclusion": 0.7756,
+            "patches": 0.9415,
+            "pitted_surface": 0.8697,
+            "rolled-in_scale": 0.4477,
+            "scratches": 0.9378
+          }
+        },
+        "test_metrics_new": {
+          "mAP50": 0.7218,
+          "mAP50_95": 0.4081,
+          "precision": 0.6796,
+          "recall": 0.6909,
+          "per_class_AP50": {
+            "crazing": 0.288,
+            "inclusion": 0.7952,
+            "patches": 0.951,
+            "pitted_surface": 0.8514,
+            "rolled-in_scale": 0.483,
+            "scratches": 0.9619
+          }
+        },
+        "promotion_checks": [
+          {
+            "check": "mAP50-95 did not drop",
+            "passed": true,
+            "detail": "0.3927 \u2192 0.4081"
+          },
+          {
+            "check": "mAP50 dropped at most 0.01",
+            "passed": true,
+            "detail": "0.7214 \u2192 0.7218"
+          },
+          {
+            "check": "no class AP50 dropped more than 0.05 (classes with \u226550 test boxes)",
+            "passed": false,
+            "detail": "dropped: crazing 0.356 \u2192 0.288; not judged: pitted_surface (33 boxes), scratches (48 boxes)"
+          }
+        ],
+        "compared_control_run": null,
+        "promoted": false,
+        "promoted_as": null,
+        "machine": "Google Colab, Tesla T4"
+      },
+      {
+        "run": "steel_retrain_2026-11-18_160603",
+        "kind": "retrain",
+        "started_at": "2026-11-18T16:06:03",
+        "base_model": "steel_best.pt",
+        "device": "0",
+        "train_minutes": 15.6,
+        "hyperparameters": {
+          "epochs": 30,
+          "lr0": 0.001,
+          "optimizer": "AdamW",
+          "batch": 16,
+          "imgsz": 640,
+          "patience": 25,
+          "close_mosaic": 15,
+          "seed": 42
+        },
+        "data": {
+          "corrections_found": 78,
+          "corrections_used": 78,
+          "corrections_replacing_train_labels": 0,
+          "corrections_skipped": {
+            "test_split": [],
+            "validation_split": []
+          },
+          "corrections_exports": [
+            "2026-11-18_232311"
+          ],
+          "train_images": 1338,
+          "val_images": 260,
+          "test_images": 179,
+          "pool_size": 100
+        },
+        "test_metrics_base": {
+          "mAP50": 0.7214,
+          "mAP50_95": 0.3927,
+          "precision": 0.6958,
+          "recall": 0.6748,
+          "per_class_AP50": {
+            "crazing": 0.3559,
+            "inclusion": 0.7756,
+            "patches": 0.9415,
+            "pitted_surface": 0.8697,
+            "rolled-in_scale": 0.4477,
+            "scratches": 0.9378
+          }
+        },
+        "test_metrics_new": {
+          "mAP50": 0.7205,
+          "mAP50_95": 0.3986,
+          "precision": 0.6415,
+          "recall": 0.759,
+          "per_class_AP50": {
+            "crazing": 0.3739,
+            "inclusion": 0.7743,
+            "patches": 0.9491,
+            "pitted_surface": 0.8504,
+            "rolled-in_scale": 0.4304,
+            "scratches": 0.945
+          }
+        },
+        "promotion_checks": [
+          {
+            "check": "mAP50-95 did not drop",
+            "passed": true,
+            "detail": "0.3927 \u2192 0.3986"
+          },
+          {
+            "check": "mAP50 dropped at most 0.01",
+            "passed": true,
+            "detail": "0.7214 \u2192 0.7205"
+          },
+          {
+            "check": "no class AP50 dropped more than 0.05 (classes with \u226550 test boxes)",
+            "passed": true,
+            "detail": "checked 4 class(es); not judged: pitted_surface (33 boxes), scratches (48 boxes)"
+          }
+        ],
+        "compared_control_run": "steel_control_2026-11-18_155042",
+        "promoted": true,
+        "promoted_as": "steel_v2.pt",
+        "machine": "Google Colab, Tesla T4"
+      }
+    ]
+  }
+}
