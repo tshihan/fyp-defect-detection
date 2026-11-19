@@ -1,0 +1,4 @@
+# Generated audit reports and table exports (regenerate from the Streamlit UI or the scripts)
+reports/
+exports/
+__pycache__/

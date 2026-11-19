@@ -55,7 +55,7 @@ def latest_submitted_annotation(task):
     return max(submitted, key=lambda a: str(a.get("updated_at") or a.get("created_at")), default=None)
 
 
-def export_domain(client, domain, out_root):
+def export_domain(client, domain, out_root, review_mode="Label Studio review"):
     spec = PROJECTS[domain]
     names = class_names(spec["label_config"])
     class_index = {name: i for i, name in enumerate(names)}
@@ -104,6 +104,7 @@ def export_domain(client, domain, out_root):
             "boxes_removed_or_changed": len(predicted_boxes - final_boxes),
             "boxes_added_or_changed": len(final_boxes - predicted_boxes),
             "unchanged": predicted_boxes == final_boxes,
+            "review_mode": review_mode,
         })
 
     (out_dir / "classes.txt").write_text("\n".join(names) + "\n")
@@ -121,6 +122,9 @@ def export_domain(client, domain, out_root):
 def main():
     parser = argparse.ArgumentParser(description="Export reviewed Label Studio tasks as a YOLO corrections dataset.")
     parser.add_argument("--domain", choices=[*PROJECTS, "all"], default="all", help="Which project to export")
+    parser.add_argument("--review-mode", default="Label Studio review",
+                        help="How the reviews were made, recorded in the audit trail "
+                             "(e.g. \"simulated (dataset ground-truth labels)\")")
     parser.add_argument("--output", default=None,
                         help="Output folder (default: module2/corrections/<timestamp>)")
     args = parser.parse_args()
@@ -132,7 +136,7 @@ def main():
     out_root = Path(args.output) if args.output else CORRECTIONS_DIR / datetime.now().strftime("%Y-%m-%d_%H%M%S")
     domains = list(PROJECTS) if args.domain == "all" else [args.domain]
     for domain in domains:
-        export_domain(client, domain, out_root)
+        export_domain(client, domain, out_root, args.review_mode)
     print(f"\nCorrections saved → {out_root}\n")
 
 
