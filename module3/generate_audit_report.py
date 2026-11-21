@@ -210,6 +210,48 @@ def generate_audit_report(output_dir=None):
              ("Source", 50, "L")],
             [(v["domain"], v["version"], v["file"], "yes" if v["current"] else "", _f(v["mAP50_95"]),
               _f(v["mAP50"]), _f(v["precision"]), _f(v["recall"]), v["source"]) for v in versions])
+        benched = [v for v in versions if v["latency_ms"] is not None]
+        if benched:
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.cell(0, 6, "Speed and suggested confidence threshold", new_x="LMARGIN", new_y="NEXT")
+            pdf.table(
+                [("Domain", 16, "L"), ("Ver.", 11, "C"), ("ms/image", 18, "R"), ("p95 ms", 16, "R"),
+                 ("img/s", 14, "R"), ("Measured on", 45, "L"), ("Sugg. conf", 18, "R"), ("F1", 14, "R"),
+                 ("Prec.", 14, "R"), ("Recall", 14, "R")],
+                [(v["domain"], v["version"], _f(v["latency_ms"], 1), _f(v["latency_p95_ms"], 1),
+                  _f(v["images_per_s"], 1), v["latency_machine"], _f(v["suggested_conf"], 3),
+                  _f(v["suggested_f1"]), _f(v["suggested_precision"]), _f(v["suggested_recall"]))
+                 for v in benched], size=7)
+            pdf.note("Speed: median time per image for Module 1's steps (read image, preprocessing, model) on "
+                     "test images after 5 warm-up images, on the device the app uses. Suggested threshold: the "
+                     "confidence with the best F1 (balance of precision and recall) on the validation split "
+                     "minus the production pool - never the test split. The app slider uses it rounded to 0.05.")
+        for v in versions:
+            pipe = v.get("pipeline")
+            if not (v["current"] and pipe):
+                continue
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.cell(0, 6, f"End-to-end latency vs requirement (<= {pipe['total_budget_s']:.0f} s per image) - "
+                           f"{v['domain']} {v['file']}", new_x="LMARGIN", new_y="NEXT")
+            rows = [(s["stage"], f"<= {s['budget_s']} s" if s["budget_s"] else "-",
+                     _f(s["median_ms"], 1) if s["measured"] else "not measured",
+                     _f(s["p95_ms"], 1) if s["measured"] else "-",
+                     "-" if s["passed"] is None else ("PASS" if s["passed"] else "FAIL"))
+                    for s in pipe["stages"]]
+            rows.append(("TOTAL per image", f"<= {pipe['total_budget_s']} s", _f(pipe["total_median_ms"], 1),
+                         _f(pipe["total_p95_ms"], 1),
+                         ("PASS" if pipe["passed"] else "FAIL") if pipe["complete"] else "INCOMPLETE"))
+            rows.append((f"PDF report ({pipe['pdf_report_images']} images, whole batch)", "-",
+                         f"{pipe['pdf_report_s'] * 1000:.0f} total" if pipe["pdf_report_s"] is not None else "-",
+                         "-", "-"))
+            pdf.table([("Stage", 70, "L"), ("Budget", 25, "C"), ("Median ms", 30, "R"), ("p95 ms", 30, "R"),
+                       ("Result", 25, "C")], rows, size=7.5)
+        if any(v.get("pipeline") for v in versions):
+            pdf.note("Budgets from the FYP1 non-functional requirement: raw input to Label Studio confirmation "
+                     "<= 5 s per image. Each stage is timed per image on 50 test images (after 5 warm-up "
+                     "images) with the same code as Modules 1 and 2; the Label Studio export imports one task "
+                     "per image into a temporary project that is deleted afterwards. A stage passes if its "
+                     "p95 (95% of images faster) is within budget.")
     else:
         pdf.note("No retraining has run yet, so only the original v1 models exist.")
 

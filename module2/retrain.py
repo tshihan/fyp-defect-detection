@@ -18,6 +18,7 @@ Run with the main .venv (needs ultralytics), from the repo root:
 import argparse
 import json
 import shutil
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -368,6 +369,16 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
     else:
         print(f"  ❌ not promoted, {base_file} stays current")
     print(f"  recorded in {REGISTRY_PATH.relative_to(REGISTRY_PATH.parents[2])}")
+
+    if new_file:
+        # Speed + suggested threshold for the new version (module1/benchmark_model.py)
+        sys.path.insert(0, str(MODELS_DIR.parent))
+        try:
+            from benchmark_model import benchmark
+        except ImportError:
+            print("  (benchmark_model.py not found — run module1/benchmark_model.py later)")
+        else:
+            benchmark(domain, new_file)
 
 
 def main():

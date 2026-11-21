@@ -152,6 +152,8 @@ def load_model_history(registry_path=REGISTRY_PATH):
     for domain, entry in registry.items():
         for v in entry.get("versions", []):
             m = v.get("test_metrics") or {}
+            bench = v.get("benchmark") or {}
+            lat, thr = bench.get("latency") or {}, bench.get("threshold") or {}
             versions.append({
                 "domain": domain, "version": f"v{v['version']}", "file": v["file"],
                 "current": v["file"] == entry.get("current"), "source": v.get("source"),
@@ -159,6 +161,12 @@ def load_model_history(registry_path=REGISTRY_PATH):
                 "mAP50_95": m.get("mAP50_95"), "mAP50": m.get("mAP50"),
                 "precision": m.get("precision"), "recall": m.get("recall"),
                 "per_class_AP50": m.get("per_class_AP50"),
+                "latency_ms": lat.get("median_ms"), "latency_p95_ms": lat.get("p95_ms"),
+                "images_per_s": lat.get("images_per_s"), "latency_machine": lat.get("machine"),
+                "suggested_conf": thr.get("conf"), "suggested_conf_slider": thr.get("conf_slider"),
+                "suggested_f1": thr.get("f1"), "suggested_precision": thr.get("precision"),
+                "suggested_recall": thr.get("recall"), "benchmarked_at": bench.get("measured_at"),
+                "pipeline": bench.get("pipeline"),
             })
         for r in entry.get("runs", []):
             base, new = r["test_metrics_base"], r["test_metrics_new"]

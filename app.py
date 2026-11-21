@@ -350,15 +350,23 @@ with st.sidebar:
              "or the production pool (*_pool) used for retraining.",
     )]
 
+    # Speed + suggested threshold of the current model (module1/benchmark_model.py → registry.json)
+    _bench = next((v.get("benchmark") for v in _REGISTRY.get(_LS_DOMAINS[model_choice], {}).get("versions", [])
+                   if v["file"] == _MODELS[model_choice].name), None)
+    _suggested = _bench["threshold"]["conf_slider"] if _bench else 0.50
+
     conf_threshold = st.slider(
         "Confidence Threshold",
         min_value=0.05,
         max_value=1.00,
-        value=0.50,
+        value=_suggested,  # a different default per model → the slider resets when the model changes
         step=0.05,
         format="%.2f",
         help="Detections below this score are suppressed.",
     )
+    if _bench:
+        st.caption(f"Suggested: **{_suggested:.2f}** — best balance between catching defects and "
+                   "avoiding false alarms on validation images.")
 
     st.divider()
     st.markdown("**System Status**")
@@ -380,6 +388,22 @@ with st.sidebar:
     st.divider()
     st.markdown("**Loaded Weights**")
     st.caption(f"`{_MODELS[model_choice].name}`")
+    if _bench and _bench.get("pipeline"):
+        _pipe, _lat = _bench["pipeline"], _bench["latency"]
+        _verdict = ("✅ within" if _pipe["passed"] else "❌ over") if _pipe["complete"] else "⚠️ incomplete vs"
+        st.caption(
+            f"⚡ ~{_pipe['total_median_ms'] / 1000:.2f} s per image end-to-end · {_verdict} "
+            f"{_pipe['total_budget_s']:.0f} s budget",
+            help="Raw image → Label Studio confirmation, median of "
+                 f"{_pipe['images']} test images on {_lat['machine']} ({_bench['measured_at'][:10]}):\n\n"
+                 + "\n".join(
+                     f"- {s['stage']}: {s['median_ms']:.1f} ms"
+                     + (f" (budget {s['budget_s']} s)" if s["budget_s"] else "")
+                     if s["measured"] else f"- {s['stage']}: not measured"
+                     for s in _pipe["stages"])
+                 + f"\n\nPDF report for {_pipe['pdf_report_images']} images: {_pipe['pdf_report_s']} s. "
+                 "Measured with module1/benchmark_model.py.",
+        )
     st.markdown("**Input Dataset**")
     st.caption(f"`input_images/{input_folder.name}/`")
 
@@ -1199,7 +1223,8 @@ with tab7:
         st.dataframe(
             [{"Version": v["version"], "File": v["file"], "Current": "✅" if v["current"] else "",
               "mAP50-95": v["mAP50_95"], "mAP50": v["mAP50"], "Precision": v["precision"],
-              "Recall": v["recall"], "Source": v["source"]} for v in dom_versions],
+              "Recall": v["recall"], "ms/image": v["latency_ms"], "Suggested threshold": v["suggested_conf"],
+              "Source": v["source"]} for v in dom_versions],
             width="stretch", hide_index=True,
         )
 
