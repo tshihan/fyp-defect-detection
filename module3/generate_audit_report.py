@@ -314,7 +314,7 @@ def generate_audit_report(output_dir=None):
     pdf.cell(0, 6, "Defects found per class (all runs)", new_x="LMARGIN", new_y="NEXT")
     pdf.table([("Domain", 25, "L"), ("Class", 50, "L"), ("Detections", 25, "C"), ("Share", 25, "C")], rows, size=8)
     pdf.note("The full per-box log with coordinates is available as CSV/JSON from module3/export_audit.py "
-             "or the Streamlit Detection Log tab.")
+             "or the Streamlit Inspection History tab.")
 
     path = output_dir / f"audit_report_{datetime.now():%Y-%m-%d_%H%M%S}.pdf"
     pdf.output(str(path))

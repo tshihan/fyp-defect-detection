@@ -1098,7 +1098,7 @@ st.markdown(
 )
 
 tab7, tab8, tab9, tab10 = st.tabs(
-    ["📈 Model Performance", "🧾 Detection Log", "👤 Annotator Audit Trail", "📄 Audit Report & Export"]
+    ["📈 AI Quality", "🧾 Inspection History", "👤 Human Review Record", "📄 Reports"]
 )
 
 m3_domain = _LS_DOMAINS[model_choice]
@@ -1134,9 +1134,9 @@ def _m3_grouped_bars(rows, x_title, y_title, labels=True):
     return chart.properties(height=300)
 
 
-# ── Tab 7: Model Performance ───────────────────────────────────────────────────
+# ── Tab 7: AI Quality ──────────────────────────────────────────────────────────
 with tab7:
-    st.markdown("#### Model Performance & Version Comparison")
+    st.markdown("#### AI Quality")
     st.caption(
         "Scores of every model version on the fixed test split, and the latest retraining compared "
         "with v1 and with the control run (same training without corrections). "
@@ -1204,9 +1204,9 @@ with tab7:
         )
 
 
-# ── Tab 8: Detection Log ───────────────────────────────────────────────────────
+# ── Tab 8: Inspection History ──────────────────────────────────────────────────
 with tab8:
-    st.markdown("#### Detection Log")
+    st.markdown("#### Inspection History")
     st.caption("Every box Module 1 has detected, across all runs, with its review status. "
                "Filter, then download as CSV or as bounding-box JSON (pixel xyxy + YOLO xywhn).")
     if not m3_detections:
@@ -1274,9 +1274,9 @@ with tab8:
         )
 
 
-# ── Tab 9: Annotator Audit Trail ───────────────────────────────────────────────
+# ── Tab 9: Human Review Record ─────────────────────────────────────────────────
 with tab9:
-    st.markdown("#### Annotator Audit Trail")
+    st.markdown("#### Human Review Record")
     st.caption("Who reviewed which image, when, how, and what they changed — from every corrections "
                "export (`module2/corrections/*/<domain>/manifest.json`).")
     if not m3_trail:
@@ -1314,9 +1314,9 @@ with tab9:
                            "annotator_audit_trail.csv", "text/csv", key="at_csv")
 
 
-# ── Tab 10: Audit Report & Export ──────────────────────────────────────────────
+# ── Tab 10: Reports ────────────────────────────────────────────────────────────
 with tab10:
-    st.markdown("#### Audit Report & Export")
+    st.markdown("#### Reports")
     st.caption("A PDF covering model versions, retraining (with charts), the annotator audit trail and the "
                "detection log — plus every table as CSV/JSON.")
     if "m3_report" not in st.session_state:
