@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "module2"))
-from dataset_config import CORRECTIONS_DIR, DATASETS, REGISTRY_PATH  # noqa: E402
+from dataset_config import CORRECTIONS_DIR, DATASETS, REGISTRY_PATH, domain_of  # noqa: E402
 
 OUTPUT_DIR = ROOT / "module1" / "output_images"
 CLASS_TO_DOMAIN = {c: d for d, spec in DATASETS.items() for c in spec["names"]}
@@ -23,11 +23,10 @@ DEFAULT_REVIEW_MODE = "Label Studio review"
 
 
 def _domain(model, classes):
-    """Domain from the model file name (same rule as the Label Studio export), else from class names."""
-    name = (model or "").lower()
-    for domain in DATASETS:
-        if domain in name:
-            return domain
+    """Domain from the model file name, else (runs made before the model was recorded) from class names."""
+    domain = domain_of(model)
+    if domain:
+        return domain
     for c in classes:
         if c in CLASS_TO_DOMAIN:
             return CLASS_TO_DOMAIN[c]

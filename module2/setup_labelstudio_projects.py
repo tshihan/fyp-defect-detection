@@ -4,6 +4,8 @@ from pathlib import Path
 
 from label_studio_sdk import LabelStudio
 
+from dataset_config import DATASETS, input_dir
+
 MODULE2_DIR = Path(__file__).resolve().parent
 REPO_ROOT = MODULE2_DIR.parent
 CONFIG_DIR = MODULE2_DIR / "labelstudio"
@@ -11,16 +13,16 @@ CONFIG_DIR = MODULE2_DIR / "labelstudio"
 # One Label Studio project per model domain; class names must match the YOLO model's names exactly
 PROJECTS = {
     "pcb": {
-        "title": "PCB Defect Review",
+        "title": DATASETS["pcb"]["ls_title"],
         "description": "HITL review of low-confidence PCB detections (pcb_best.pt)",
         "label_config": CONFIG_DIR / "pcb_label_config.xml",
-        "sample_dir": REPO_ROOT / "module1" / "input_images" / "pcb",
+        "sample_dir": input_dir("pcb"),
     },
     "steel": {
-        "title": "Steel Defect Review",
+        "title": DATASETS["steel"]["ls_title"],
         "description": "HITL review of low-confidence steel surface detections (steel_best.pt)",
         "label_config": CONFIG_DIR / "steel_label_config.xml",
-        "sample_dir": REPO_ROOT / "module1" / "input_images" / "steel",
+        "sample_dir": input_dir("steel"),
     },
 }
 

@@ -1,10 +1,14 @@
 import argparse
 import json
+import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from fpdf import FPDF
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
+from dataset_config import DATASETS, domain_of  # noqa: E402
 
 
 class _DefectReportPDF(FPDF):
@@ -149,7 +153,7 @@ def generate_report(results, input_dir, output_dir, model_name="YOLOv11"):
             pdf.cell(0, 6, "No defects detected above confidence threshold.", ln=True)
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    prefix = "PCB" if "pcb" in model_name.lower() else "Steel"
+    prefix = DATASETS[domain_of(model_name) or "steel"]["short"]
     out_path = output_dir / f"{prefix}_DefectReport_{ts}.pdf"
     pdf.output(str(out_path))
     print(f"PDF report saved → {out_path}")

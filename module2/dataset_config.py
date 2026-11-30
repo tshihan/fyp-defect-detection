@@ -1,7 +1,9 @@
-"""Shared paths and settings for the production pool and retraining (Phase 6).
+"""Shared paths and per-domain settings (PCB / steel) for all three modules.
 
-Stdlib-only so it can be imported from either virtualenv.
+The one place that knows what each domain is called, which classes it has, how its images are
+preprocessed and which model is current. Stdlib-only so it can be imported from either virtualenv.
 """
+import json
 from pathlib import Path
 
 MODULE2_DIR = Path(__file__).resolve().parent
@@ -18,8 +20,14 @@ IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 # Roboflow exports (downloaded into datasets/, gitignored).
 # The production pool is drawn from `pool_split` (option B: valid — the v1 models never trained on it).
 # To switch to option A, set pool_split="train" and retrain a v1 baseline without the pool images.
+#   label     — name shown in the UI          short    — name used in report file names
+#   ls_title  — Label Studio project title    grayscale — PCB models were trained on grayscale images
 DATASETS = {
     "pcb": {
+        "label": "PCB",
+        "short": "PCB",
+        "ls_title": "PCB Defect Review",
+        "grayscale": True,
         "root": REPO_ROOT / "datasets" / "DeepPCB.v1-raw.yolov11",
         "names": ["copper", "mousebite", "open", "pin-hole", "short", "spur"],
         "v1_model": "pcb_best.pt",
@@ -27,6 +35,10 @@ DATASETS = {
         "pool_size": 50,
     },
     "steel": {
+        "label": "Steel Surface",
+        "short": "Steel",
+        "ls_title": "Steel Defect Review",
+        "grayscale": False,
         "root": REPO_ROOT / "datasets" / "neu-steel-defect-dataset.v1i.yolov11",
         "names": ["crazing", "inclusion", "patches", "pitted_surface", "rolled-in_scale", "scratches"],
         "v1_model": "steel_best.pt",
@@ -35,6 +47,34 @@ DATASETS = {
     },
 }
 POOL_SEED = 42
+
+
+def domain_of(model_name):
+    """Domain of a model file name or path ("pcb_best.pt", ".../steel_v2.pt"), or None if unknown."""
+    stem = Path(model_name or "").stem.lower()
+    return next((d for d in DATASETS if d in stem), None)
+
+
+def domain_by_label(label):
+    """Domain for a UI label ("Steel Surface" -> "steel")."""
+    return next(d for d, spec in DATASETS.items() if spec["label"] == label)
+
+
+def needs_grayscale(model_name):
+    """True if images must be converted to grayscale before this model sees them (PCB models)."""
+    domain = domain_of(model_name)
+    return bool(domain and DATASETS[domain]["grayscale"])
+
+
+def input_dir(domain):
+    """Default folder of production images for a domain (module1/input_images/<domain>)."""
+    return INPUT_IMAGES_DIR / domain
+
+
+def current_model(domain):
+    """Path of the domain's current model: the promoted one in registry.json, else the v1 model."""
+    registry = json.loads(REGISTRY_PATH.read_text()) if REGISTRY_PATH.exists() else {}
+    return MODELS_DIR / registry.get(domain, {}).get("current", DATASETS[domain]["v1_model"])
 
 
 def base_name(filename):

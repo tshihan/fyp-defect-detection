@@ -1,4 +1,5 @@
 import argparse
+import sys
 import time
 from pathlib import Path
 
@@ -6,7 +7,8 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
+from dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS, needs_grayscale  # noqa: E402
 
 _BELT_BG = (40, 40, 40)
 _BELT_LINE = (60, 60, 60)
@@ -77,6 +79,7 @@ def run_conveyor(model_path, input_dir, conf, fps):
         return
 
     model = YOLO(model_path)
+    grayscale = needs_grayscale(model_path)
     hold_ms = max(1, int(1000 / fps))
 
     print(f"\nConveyor simulation: {len(image_paths)} images at {fps} FPS")
@@ -90,8 +93,11 @@ def run_conveyor(model_path, input_dir, conf, fps):
     paused = False
 
     for idx, img_path in enumerate(image_paths, start=1):
-        result = model.predict(str(img_path), conf=conf, save=False, verbose=False)[0]
-        annotated = cv2.resize(result.plot(), (DISPLAY_W, DISPLAY_H))
+        # Same preprocessing as predict_batch_images.py (PCB models expect grayscale input)
+        img = cv2.imread(str(img_path))
+        img_for_model = cv2.cvtColor(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR) if grayscale else img
+        result = model.predict(img_for_model, conf=conf, save=False, verbose=False)[0]
+        annotated = cv2.resize(result.plot(img=img), (DISPLAY_W, DISPLAY_H))
         defect_count = len(result.boxes)
 
         # Slide-in animation

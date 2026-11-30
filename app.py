@@ -42,7 +42,17 @@ from select_for_review import (  # noqa: E402
     run_warnings,
     select_for_review,
 )
-from dataset_config import REGISTRY_PATH, RETRAIN_RUNS_DIR  # noqa: E402
+from dataset_config import (  # noqa: E402
+    DATASETS,
+    IMAGE_EXT,
+    INPUT_IMAGES_DIR,
+    REGISTRY_PATH,
+    RETRAIN_RUNS_DIR,
+    current_model,
+    domain_of,
+    input_dir,
+    needs_grayscale,
+)
 
 # ── Module 3 path setup ────────────────────────────────────────────────────────
 sys.path.insert(0, str(_ROOT / "module3"))
@@ -120,34 +130,25 @@ st.markdown(
 )
 
 # ── Constants ──────────────────────────────────────────────────────────────────
-_MODELS = {
-    "PCB": _MODULE1 / "models" / "pcb_best.pt",
-    "Steel Surface": _MODULE1 / "models" / "steel_best.pt",
-}
-_INPUT_DIRS = {
-    "PCB": _MODULE1 / "input_images" / "pcb",
-    "Steel Surface": _MODULE1 / "input_images" / "steel",
-}
-_INPUT_ROOT = _MODULE1 / "input_images"
+# Everything per domain (UI label, Label Studio project, current model, input folder) comes from
+# module2/dataset_config.py; these dicts are keyed by the sidebar label ("PCB", "Steel Surface").
+_LS_DOMAINS = {spec["label"]: domain for domain, spec in DATASETS.items()}
+_LS_PROJECTS = {spec["label"]: spec["ls_title"] for spec in DATASETS.values()}
+# The current model is the promoted one in module1/models/registry.json, else the v1 *_best.pt
+_MODELS = {label: current_model(domain) for label, domain in _LS_DOMAINS.items()}
+_INPUT_DIRS = {label: input_dir(domain) for label, domain in _LS_DOMAINS.items()}
+_INPUT_ROOT = INPUT_IMAGES_DIR
 # Uploaded images are kept here (inside the repo) so Label Studio can still serve them for review
 _UPLOADS_DIR = _INPUT_ROOT / "uploads"
 _OUTPUT_DIR = _MODULE1 / "output_images"
 _REPORTS_DIR = _MODULE1 / "reports"
-_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif"}
+_IMAGE_EXT = IMAGE_EXT
 
 _LS_PYTHON = _ROOT / ".venv-labelstudio" / "bin" / "python"
 _LS_ENV = _MODULE2 / ".env"
 _CORRECTIONS_DIR = _MODULE2 / "corrections"
-_LS_PROJECTS = {"PCB": "PCB Defect Review", "Steel Surface": "Steel Defect Review"}
-_LS_DOMAINS = {"PCB": "pcb", "Steel Surface": "steel"}
 
-# Phase 6: the current model per domain comes from module1/models/registry.json (written by
-# module2/retrain.py when a retrained model is promoted); fall back to the v1 *_best.pt files.
 _REGISTRY = json.loads(REGISTRY_PATH.read_text()) if REGISTRY_PATH.exists() else {}
-_MODELS = {
-    label: _MODULE1 / "models" / _REGISTRY.get(domain, {}).get("current", _MODELS[label].name)
-    for label, domain in _LS_DOMAINS.items()
-}
 _RETRAIN_JOB = RETRAIN_RUNS_DIR / "job.json"
 
 # ── Session state ──────────────────────────────────────────────────────────────
@@ -214,7 +215,7 @@ def _run_ls_script(*args):
 
 def _runs_for_domain(domain):
     """Module 1 runs (newest first) made with any version of this domain's model
-    (pcb_best.pt, pcb_v2.pt, …) — same name rule export_to_labelstudio uses."""
+    (pcb_best.pt, pcb_v2.pt, …)."""
     runs = []
     for run_dir in sorted(_OUTPUT_DIR.iterdir(), reverse=True):
         results_path = run_dir / "results.json"
@@ -222,7 +223,7 @@ def _runs_for_domain(domain):
             continue
         with open(results_path) as f:
             results = json.load(f)
-        if results and domain in (results[0].get("model") or "").lower():
+        if results and domain_of(results[0].get("model")) == domain:
             runs.append((run_dir, results))
     return runs
 
@@ -558,7 +559,7 @@ with tab2:
         else:
             model = YOLO(str(_MODELS[model_choice]))
             delay = 1.0 / fps
-            is_pcb = "pcb" in _MODELS[model_choice].stem.lower()
+            is_pcb = needs_grayscale(_MODELS[model_choice])
 
             header_slot = st.empty()
             img_slot = st.empty()

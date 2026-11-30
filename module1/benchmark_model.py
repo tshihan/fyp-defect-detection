@@ -79,7 +79,7 @@ def _percentile(values, q):
 def benchmark_pipeline(model, domain, n_images, model_file):
     """Time every pipeline stage per image on test images → (model-only latency, pipeline dict)."""
     images = split_images(domain, "test")[:WARMUP_IMAGES + n_images]
-    is_pcb = domain == "pcb"
+    is_pcb = DATASETS[domain]["grayscale"]
     names = model.names
     tmp = Path(tempfile.mkdtemp())
     times = {key: [] for key in ("preprocessing", "inference", "serialisation", "annotated_image")}

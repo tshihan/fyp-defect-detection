@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +8,8 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
+from dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS, needs_grayscale  # noqa: E402
 
 
 def predict_batch(model_path, input_dir, conf, output_dir):
@@ -27,7 +29,7 @@ def predict_batch(model_path, input_dir, conf, output_dir):
 
     model = YOLO(model_path)
     names = model.names
-    is_pcb = "pcb" in Path(model_path).stem.lower()
+    is_pcb = needs_grayscale(model_path)
 
     print(f"\nProcessing {len(image_paths)} image(s)  |  model={model_path}  |  conf>={conf}\n")
     print(f"{'Image':<35} {'Defects':>7}  {'Classes Found'}")

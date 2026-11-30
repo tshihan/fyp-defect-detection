@@ -6,6 +6,7 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
+from dataset_config import domain_of
 from setup_labelstudio_projects import MODULE2_DIR, PROJECTS, REPO_ROOT, load_env
 
 # Must match the tag names in labelstudio/*_label_config.xml
@@ -13,9 +14,9 @@ FROM_NAME, TO_NAME = "label", "image"
 
 
 def domain_for_model(model_name):
-    """Map a model filename to its project domain (same rule Module 1 uses for PCB preprocessing)."""
-    stem = Path(model_name or "").stem.lower()
-    return next((d for d in PROJECTS if d in stem), None)
+    """Map a model filename to its Label Studio project domain."""
+    domain = domain_of(model_name)
+    return domain if domain in PROJECTS else None
 
 
 def to_local_file_url(image_path):

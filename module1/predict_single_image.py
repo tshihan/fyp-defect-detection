@@ -1,8 +1,12 @@
 import argparse
+import sys
 from pathlib import Path
 
 import cv2
 from ultralytics import YOLO
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
+from dataset_config import needs_grayscale  # noqa: E402
 
 
 def predict_single(model_path, image_path, conf, output_dir):
@@ -11,7 +15,7 @@ def predict_single(model_path, image_path, conf, output_dir):
 
     model = YOLO(model_path)
     img = cv2.imread(str(image_path))
-    if "pcb" in Path(model_path).stem.lower():
+    if needs_grayscale(model_path):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         img_for_model = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
     else:
