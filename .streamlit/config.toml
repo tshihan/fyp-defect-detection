@@ -1,0 +1,3 @@
+[theme]
+# Neutral steel blue for buttons and links, so red and green only ever mean defect / pass
+primaryColor = "#2f5f8f"
