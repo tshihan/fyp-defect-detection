@@ -1,6 +1,8 @@
 """Review & Retrain page (Module 2): build the review queue, track Label Studio progress and collect
 corrections, then retrain and compare against the current model."""
 import json
+import re
+from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
@@ -25,6 +27,7 @@ from select_for_review import (
 from ui.common import (
     CORRECTIONS_DIR,
     LS_PROJECTS,
+    OUTPUT_DIR,
     ROOT,
     fmt_change,
     job_exit,
@@ -202,6 +205,146 @@ def _queue_tab(ctx):
                 st.caption(", ".join(r.replace("_", " ") for r in item["reasons"]))
 
 
+CORRECTION_PAGE_SIZE = 8
+
+
+def _short_name(filename):
+    """crazing_116_jpg.rf.b2e1….jpg -> crazing_116 (drop the Roboflow export hash)."""
+    return re.sub(r"_(jpg|jpeg|png|bmp)\.rf\.[0-9a-f]+$", "", Path(filename).stem, flags=re.I)
+
+
+@st.cache_data(show_spinner=False)
+def _draw_corrected(image_path, label_path, class_names):
+    """The reviewer's final boxes (YOLO label file) drawn in the same style and class colours as the
+    model's annotated output, so before and after are directly comparable."""
+    import cv2
+    from ultralytics.utils.plotting import Annotator, colors
+
+    img = cv2.imread(image_path)
+    if img is None:
+        return None
+    h, w = img.shape[:2]
+    ann = Annotator(img, line_width=None, example=str(class_names))
+    if Path(label_path).exists():
+        for line in Path(label_path).read_text().splitlines():
+            parts = line.split()
+            if len(parts) != 5:
+                continue
+            cls, cx, cy, bw, bh = int(parts[0]), *map(float, parts[1:])
+            box = [(cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h]
+            name = class_names[cls] if cls < len(class_names) else str(cls)
+            ann.box_label(box, name, color=colors(cls, True))
+    return cv2.cvtColor(ann.result(), cv2.COLOR_BGR2RGB)
+
+
+def _correction_card(m, export_dir, class_names):
+    stem = Path(m["filename"]).stem
+    before = OUTPUT_DIR / m["source_run"] / f"{stem}_detected.jpg"
+    after = _draw_corrected(str(export_dir / "images" / m["filename"]),
+                            str(export_dir / "labels" / f"{stem}.txt"), class_names)
+    with st.container(border=True):
+        c1, c2 = st.columns(2, gap="small")
+        with c1:
+            if before.exists():
+                st.image(str(before), width="stretch")
+            else:
+                st.caption("Model output not found")
+            st.caption(f"Model · {m['predicted_boxes']} box(es)")
+        with c2:
+            if after is not None:
+                st.image(after, width="stretch")
+            else:
+                st.caption("Image not found")
+            st.caption(f"Reviewer · {m['final_boxes']} box(es)")
+
+        if m["unchanged"]:
+            badge = ":green-badge[:material/check: Accepted as-is]"
+            change = f"{m['predicted_boxes']} box(es) confirmed"
+        else:
+            badge = ":orange-badge[:material/edit: Corrected]"
+            change = (f"{m['predicted_boxes']} → {m['final_boxes']} boxes · "
+                      f"kept {m['boxes_kept']} of {m['predicted_boxes']}")
+        st.markdown(f"{badge} {change}")
+        raw = m["review_reasons"]
+        raw = raw if isinstance(raw, list) else str(raw).split(",")
+        reasons = ", ".join(r.strip().replace("_", " ") for r in raw if r.strip())
+        st.caption(f"**{_short_name(m['filename'])}** · {reasons or 'no reason recorded'}",
+                   help=m["filename"])
+
+
+def _latest_corrections(ctx):
+    """Latest corrections export for this model: what the reviewer changed, image by image."""
+    exports = sorted(CORRECTIONS_DIR.glob(f"*/{ctx.domain}/manifest.json"), reverse=True)
+    if not exports:
+        return
+    export_dir = exports[0].parent
+    manifest = json.loads(exports[0].read_text())
+    classes_txt = export_dir / "classes.txt"
+    class_names = tuple(classes_txt.read_text().split()) if classes_txt.exists() else ()
+
+    st.divider()
+    st.markdown("### Latest corrections")
+    if not manifest:
+        st.caption(f"No reviewed images in `{export_dir.relative_to(ROOT)}`.")
+        return
+
+    corrected = sum(not m["unchanged"] for m in manifest)
+    reviewers = sorted({m["reviewer"] for m in manifest})
+    collected = export_dir.parent.name
+    try:
+        collected = datetime.strptime(collected, "%Y-%m-%d_%H%M%S").strftime("%d %b %Y, %H:%M")
+    except ValueError:
+        pass
+    st.caption(f"Collected {collected} · reviewed by {', '.join(reviewers)} · "
+               f"`{export_dir.relative_to(ROOT)}`")
+
+    m1, m2, m3, m4 = st.columns(4, gap="small")
+    m1.metric("Images reviewed", len(manifest))
+    m2.metric("Corrected", corrected)
+    m3.metric("Accepted as-is", len(manifest) - corrected)
+    m4.metric("Boxes (model → final)",
+              f"{sum(m['predicted_boxes'] for m in manifest)} → {sum(m['final_boxes'] for m in manifest)}",
+              help="Total boxes the model drew vs. total boxes after review, across all images.")
+
+    f1, f2 = st.columns([3, 1], gap="small")
+    with f1:
+        show = st.segmented_control(
+            "Show", ["All", "Corrected", "Accepted as-is"], default="All",
+            key=f"rc_filter_{ctx.domain}", label_visibility="collapsed",
+        ) or "All"
+    items = [m for m in manifest
+             if show == "All" or (show == "Corrected") == (not m["unchanged"])]
+    pages = max((len(items) + CORRECTION_PAGE_SIZE - 1) // CORRECTION_PAGE_SIZE, 1)
+    with f2:
+        page = st.number_input(f"Page (of {pages})", min_value=1, max_value=pages, value=1,
+                               key=f"rc_page_{ctx.domain}_{show}") if pages > 1 else 1
+
+    if not items:
+        st.caption(f"No {show.lower()} images in this export.")
+    shown = items[(page - 1) * CORRECTION_PAGE_SIZE : page * CORRECTION_PAGE_SIZE]
+    for i in range(0, len(shown), 2):
+        for col, m in zip(st.columns(2, gap="small"), shown[i : i + 2]):
+            with col:
+                _correction_card(m, export_dir, class_names)
+
+    with st.expander("Full correction log"):
+        st.dataframe(
+            [{
+                "Image": m["filename"],
+                "Reviewer": m["reviewer"],
+                "Reviewed at": m["reviewed_at"],
+                "Model boxes": m["predicted_boxes"],
+                "Final boxes": m["final_boxes"],
+                "Kept": m["boxes_kept"],
+                "Removed / changed": m["boxes_removed_or_changed"],
+                "Added / changed": m["boxes_added_or_changed"],
+                "Reasons": m["review_reasons"],
+            } for m in manifest],
+            width="stretch",
+            hide_index=True,
+        )
+
+
 def _progress_tab(ctx):
     st.markdown("## Review progress and corrections")
     st.caption(
@@ -249,33 +392,7 @@ def _progress_tab(ctx):
             _script_result(st.session_state.rq_collect_log, "Corrections collected.",
                            "Collecting failed. See the script output below.")
 
-    # Latest corrections export for this model
-    exports = sorted(CORRECTIONS_DIR.glob(f"*/{ctx.domain}/manifest.json"), reverse=True)
-    if exports:
-        with open(exports[0]) as f:
-            manifest = json.load(f)
-        st.divider()
-        st.markdown(f"**Latest corrections** · `{exports[0].parent.relative_to(ROOT)}`")
-        if manifest:
-            corrected = sum(not m["unchanged"] for m in manifest)
-            st.caption(f"{len(manifest)} image(s) · {corrected} corrected · "
-                       f"{len(manifest) - corrected} accepted as-is")
-            st.dataframe(
-                [{
-                    "Image": m["filename"],
-                    "Reviewer": m["reviewer"],
-                    "Model boxes": m["predicted_boxes"],
-                    "Final boxes": m["final_boxes"],
-                    "Kept": m["boxes_kept"],
-                    "Removed / changed": m["boxes_removed_or_changed"],
-                    "Added / changed": m["boxes_added_or_changed"],
-                    "Reasons": m["review_reasons"],
-                } for m in manifest],
-                width="stretch",
-                hide_index=True,
-            )
-        else:
-            st.caption("No reviewed images in this export.")
+    _latest_corrections(ctx)
 
 
 def _retrain_tab(ctx):
