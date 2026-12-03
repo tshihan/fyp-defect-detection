@@ -10,7 +10,11 @@ from ultralytics import YOLO
 from dataset_config import IMAGE_EXT, needs_grayscale
 from generate_report import generate_report
 from predict_batch_images import predict_batch
-from ui.common import MODULE1_REPORTS_DIR, OUTPUT_DIR, page_header, save_uploads
+from ui.common import MODULE1_REPORTS_DIR, OUTPUT_DIR, count_images, page_header, save_uploads
+
+
+def _folder_size(ctx):
+    return count_images(ctx.input_folder) if ctx.input_folder.exists() else 0
 
 
 def _results_view(results, key):
@@ -77,8 +81,9 @@ def _batch_tab(ctx):
                 except Exception:
                     pass
 
-    source = f"{len(uploaded_files)} uploaded image(s)" if uploaded_files else f"{ctx.input_folder.name}/"
-    if st.button(f"Run inspection on {source}", type="primary", icon=":material/play_arrow:", key="run_batch"):
+    source = (f"{len(uploaded_files)} uploaded image(s)" if uploaded_files
+              else f"{_folder_size(ctx)} images in the {ctx.input_folder.name} folder")
+    if st.button(f"Inspect {source}", type="primary", icon=":material/play_arrow:", key="run_batch"):
         folder = save_uploads(uploaded_files, ctx.label) if uploaded_files else ctx.input_folder
         with st.spinner(f"Inspecting with {ctx.model_path.name}…"):
             results = predict_batch(str(ctx.model_path), str(folder), ctx.conf_threshold, str(OUTPUT_DIR))
@@ -100,7 +105,8 @@ def _pipeline_tab(ctx):
         "(one page per image with its detections) that you can download here."
     )
 
-    if st.button(f"Run on {ctx.input_folder.name}/ and build report", type="primary",
+    if st.button(f"Inspect {_folder_size(ctx)} images in the {ctx.input_folder.name} folder and build report",
+                 type="primary",
                  icon=":material/play_arrow:", key="run_pipeline"):
         with st.spinner("Step 1 of 2: inspecting images…"):
             results = predict_batch(str(ctx.model_path), str(ctx.input_folder), ctx.conf_threshold,
