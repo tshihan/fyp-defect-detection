@@ -424,7 +424,7 @@ def _progress_tab(ctx):
     )
 
     project_title = LS_PROJECTS[ctx.label]
-    progress = review_progress(ctx.ls_cfg, project_title) if ctx.ls_online else None
+    progress = review_progress(ctx.ls_cfg, project_title, ctx.domain) if ctx.ls_online else None
 
     if ctx.ls_online and progress is None:
         st.info(
@@ -432,7 +432,7 @@ def _progress_tab(ctx):
             "`.venv-labelstudio/bin/python module2/setup_labelstudio_projects.py`."
         )
     elif progress:
-        queued, reviewed, skipped = progress
+        queued, reviewed, skipped, not_collected = progress
         m1, m2, m3, m4 = st.columns(4, gap="small")
         m1.metric("In review queue", queued)
         m2.metric("Reviewed", reviewed)
@@ -444,12 +444,17 @@ def _progress_tab(ctx):
         b1, b2 = st.columns([1, 1], gap="small")
         with b1:
             collect_clicked = st.button(
-                f"Collect {reviewed} correction(s)",
+                f"Collect {not_collected} new correction(s)",
                 type="primary",
                 icon=":material/download:",
-                disabled=not reviewed,
+                disabled=not not_collected,
+                help=None if not_collected else "Every reviewed image is already collected. Review more "
+                                                "images in Label Studio first.",
                 key="rq_collect_btn",
             )
+            if reviewed > not_collected:
+                st.caption(f"{reviewed - not_collected} reviewed image(s) already collected into "
+                           "`module2/corrections/`.")
         with b2:
             st.link_button("Open Label Studio", ctx.ls_cfg["LS_URL"], icon=":material/open_in_new:",
                            key="rq_open_ls_2")

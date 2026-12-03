@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from dataset_config import collected_reviews
 from setup_labelstudio_projects import MODULE2_DIR, PROJECTS, REPO_ROOT, load_env
 
 CORRECTIONS_DIR = MODULE2_DIR / "corrections"
@@ -55,7 +56,7 @@ def latest_submitted_annotation(task):
     return max(submitted, key=lambda a: str(a.get("updated_at") or a.get("created_at")), default=None)
 
 
-def export_domain(client, domain, out_root, review_mode="Label Studio review"):
+def export_domain(client, domain, out_root, review_mode="Label Studio review", include_collected=False):
     spec = PROJECTS[domain]
     names = class_names(spec["label_config"])
     class_index = {name: i for i, name in enumerate(names)}
@@ -66,10 +67,10 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review"):
 
     reviewers = {u.id: u.email for u in client.users.list()}
     out_dir = out_root / domain
-    (out_dir / "images").mkdir(parents=True, exist_ok=True)
-    (out_dir / "labels").mkdir(parents=True, exist_ok=True)
+    # Reviews saved by an earlier export are skipped, so collecting twice doesn't duplicate them
+    collected = {} if include_collected else collected_reviews(domain)
 
-    manifest, skipped = [], {"no_submission": 0, "practice_task": 0}
+    manifest, skipped = [], {"no_submission": 0, "practice_task": 0, "already_collected": 0}
     for task in client.tasks.list(project=project.id, fields="all"):
         data = task.data or {}
         if "review_reasons" not in data:
@@ -79,8 +80,14 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review"):
         if annotation is None:
             skipped["no_submission"] += 1
             continue
+        reviewed_at = str(annotation.get("updated_at") or annotation.get("created_at"))
+        if reviewed_at in collected.get(task.id, ()):
+            skipped["already_collected"] += 1
+            continue
 
         src = image_path_from_url(data["image"])
+        (out_dir / "images").mkdir(parents=True, exist_ok=True)
+        (out_dir / "labels").mkdir(parents=True, exist_ok=True)
         lines = to_yolo_lines(annotation["result"], class_index)
         shutil.copy2(src, out_dir / "images" / src.name)
         # An empty label file is valid YOLO: the reviewer confirmed the image has no defects
@@ -97,7 +104,7 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review"):
             "model": data.get("model"),
             "review_reasons": data.get("review_reasons"),
             "reviewer": reviewers.get(annotation.get("completed_by"), annotation.get("completed_by")),
-            "reviewed_at": str(annotation.get("updated_at") or annotation.get("created_at")),
+            "reviewed_at": reviewed_at,
             "predicted_boxes": len(predicted_boxes),
             "final_boxes": len(final_boxes),
             "boxes_kept": len(predicted_boxes & final_boxes),
@@ -107,6 +114,11 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review"):
             "review_mode": review_mode,
         })
 
+    if not manifest:
+        print(f"  [{domain}] nothing new to collect ({skipped['already_collected']} review(s) already "
+              f"collected, {skipped['no_submission']} not yet reviewed)")
+        return manifest
+
     (out_dir / "classes.txt").write_text("\n".join(names) + "\n")
     with open(out_dir / "manifest.json", "w") as f:
         json.dump(manifest, f, indent=2)
@@ -115,7 +127,7 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review"):
     print(f"  [{domain}] {len(manifest)} reviewed image(s) exported ({n_changed} corrected, "
           f"{len(manifest) - n_changed} accepted as-is) → {out_dir}")
     print(f"           skipped: {skipped['no_submission']} not yet reviewed (or skipped by reviewer), "
-          f"{skipped['practice_task']} practice task(s)")
+          f"{skipped['practice_task']} practice task(s), {skipped['already_collected']} already collected")
     return manifest
 
 
@@ -127,6 +139,8 @@ def main():
                              "(e.g. \"simulated (dataset ground-truth labels)\")")
     parser.add_argument("--output", default=None,
                         help="Output folder (default: module2/corrections/<timestamp>)")
+    parser.add_argument("--include-collected", action="store_true",
+                        help="Also export reviews an earlier export already saved")
     args = parser.parse_args()
 
     load_env(MODULE2_DIR / ".env")
@@ -136,8 +150,9 @@ def main():
     out_root = Path(args.output) if args.output else CORRECTIONS_DIR / datetime.now().strftime("%Y-%m-%d_%H%M%S")
     domains = list(PROJECTS) if args.domain == "all" else [args.domain]
     for domain in domains:
-        export_domain(client, domain, out_root, args.review_mode)
-    print(f"\nCorrections saved → {out_root}\n")
+        export_domain(client, domain, out_root, args.review_mode, args.include_collected)
+    if out_root.exists():
+        print(f"\nCorrections saved → {out_root}\n")
 
 
 if __name__ == "__main__":

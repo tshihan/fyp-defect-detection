@@ -10,7 +10,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import streamlit as st
@@ -21,6 +21,7 @@ from dataset_config import (  # importable via ui/__init__.py's path setup
     INPUT_IMAGES_DIR,
     REGISTRY_PATH,
     RETRAIN_RUNS_DIR,
+    collected_reviews,
     current_model,
     domain_of,
     input_dir,
@@ -110,17 +111,32 @@ def ls_get(cfg, path):
         return json.load(resp)
 
 
-def review_progress(cfg, project_title):
-    """(queued, reviewed, skipped) counts for review tasks in a project, or None if it doesn't exist."""
+def _ts(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def review_progress(cfg, project_title, domain):
+    """(queued, reviewed, skipped, not yet collected) counts for review tasks in a project, or None if
+    it doesn't exist. A reviewed task counts as not yet collected if no corrections export has it, or
+    if it was edited in Label Studio after it was last collected."""
     projects = ls_get(cfg, "/api/projects/?page_size=100")["results"]
     project = next((p for p in projects if p["title"] == project_title), None)
     if project is None:
         return None
     tasks = ls_get(cfg, f"/api/tasks/?project={project['id']}&page_size=10000")["tasks"]
     review = [t for t in tasks if "review_reasons" in (t.get("data") or {})]
-    reviewed = sum(t["total_annotations"] > 0 for t in review)
+    reviewed = [t for t in review if t["total_annotations"] > 0]
     skipped = sum(t["total_annotations"] == 0 and t["cancelled_annotations"] > 0 for t in review)
-    return len(review), reviewed, skipped
+
+    collected = collected_reviews(domain)
+    # The task list has no annotation timestamps; the task's own updated_at lands a few ms after
+    # its annotation is saved, so allow a margin before calling it a later edit
+    new = sum(
+        t["id"] not in collected
+        or _ts(t["updated_at"]) > max(map(_ts, collected[t["id"]])) + timedelta(seconds=5)
+        for t in reviewed
+    )
+    return len(review), len(reviewed), skipped, new
 
 
 def run_ls_script(*args):

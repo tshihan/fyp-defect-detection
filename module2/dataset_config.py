@@ -77,6 +77,17 @@ def current_model(domain):
     return MODELS_DIR / registry.get(domain, {}).get("current", DATASETS[domain]["v1_model"])
 
 
+def collected_reviews(domain):
+    """{Label Studio task id: set of review timestamps} already saved in any corrections export.
+    A task whose current review timestamp is in here has nothing new to collect; if the reviewer
+    edited it since, the timestamp differs and it is collected again."""
+    collected = {}
+    for manifest_path in CORRECTIONS_DIR.glob(f"*/{domain}/manifest.json"):
+        for row in json.loads(manifest_path.read_text()):
+            collected.setdefault(row["task_id"], set()).add(row["reviewed_at"])
+    return collected
+
+
 def base_name(filename):
     """Original image name without Roboflow's per-export suffix.
 
