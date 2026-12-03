@@ -53,6 +53,69 @@ def _script_result(result, ok_text, fail_text):
         st.code(log or "(no output)", language=None)
 
 
+def _sent_status(run_dir, domain):
+    """What already happened to this run's review queue: when it was sent, how many corrections came
+    back from it, and which promoted model was trained on them. None if it was never sent."""
+    queue_path = run_dir / "review_queue.json"
+    if not queue_path.exists():
+        return None
+    queue_file = json.loads(queue_path.read_text())
+
+    collected, exports = set(), set()  # images, not rows: collecting twice repeats the same images
+    for manifest_path in CORRECTIONS_DIR.glob(f"*/{domain}/manifest.json"):
+        rows = [r for r in json.loads(manifest_path.read_text()) if r.get("source_run") == run_dir.name]
+        if rows:
+            collected |= {r["filename"] for r in rows}
+            exports.add(manifest_path.parent.parent.name)
+
+    trained_into = next(
+        (run["promoted_as"] for run in load_registry()[domain]["runs"]
+         if run.get("promoted") and exports & set(run.get("data", {}).get("corrections_exports", []))),
+        None,
+    )
+    return {
+        "sent_at": datetime.fromisoformat(queue_file["created_at"]),
+        "queued": queue_file["summary"]["queued"],
+        "collected": len(collected),
+        "trained_into": trained_into,
+    }
+
+
+def _sent_panel(status, run_dir):
+    """Shown instead of the queue for a run that was already sent. Returns True to show the queue anyway."""
+    resend_key = f"rq_resend_{run_dir.name}"
+    if st.session_state.get(resend_key):
+        return True
+
+    with st.container(border=True):
+        st.markdown("#### :material/task_alt: Already sent for review")
+        steps = [f":green-badge[:material/send: Sent {status['queued']} images · "
+                 f"{status['sent_at']:%d %b %Y, %H:%M}]"]
+        if status["collected"]:
+            steps.append(f":green-badge[:material/rate_review: {status['collected']} corrections collected]")
+        else:
+            steps.append(":orange-badge[:material/hourglass_top: Corrections not collected yet]")
+        if status["trained_into"]:
+            steps.append(f":green-badge[:material/model_training: Used to train {status['trained_into']}]")
+        st.markdown(" → ".join(steps))
+        st.caption(
+            "This run's flagged images are already in Label Studio, so there is nothing to send. "
+            + ("Track the review in **Review progress**." if not status["collected"] else
+               "To review newer images, run a new inspection on the Inspect page and pick that run above.")
+        )
+        if st.button("Send again", icon=":material/replay:", key=f"rq_resend_btn_{run_dir.name}",
+                     help="Rebuild the queue for this run and send it to Label Studio a second time. "
+                          "Images already there would be duplicated."):
+            st.session_state[resend_key] = True
+            st.rerun()
+
+    if st.session_state.rq_send_log:
+        _script_result(st.session_state.rq_send_log,
+                       "Sent. Open Label Studio to start reviewing.",
+                       "Sending failed. See the script output below.")
+    return False
+
+
 def _queue_tab(ctx):
     st.markdown("## Build the review queue")
     st.caption(
@@ -78,6 +141,10 @@ def _queue_tab(ctx):
         ),
         key="rq_run",
     )]
+
+    status = _sent_status(run_dir, ctx.domain)
+    if status and not _sent_panel(status, run_dir):
+        return
 
     review_min, accept_min = st.slider(
         "Doubtful confidence range",
@@ -159,6 +226,10 @@ def _queue_tab(ctx):
             st.session_state.rq_send_log = run_ls_script(
                 "module2/export_to_labelstudio.py", "--queue", str(queue_path)
             )
+        if st.session_state.rq_send_log[0]:
+            st.session_state.pop(f"rq_resend_{run_dir.name}", None)
+        elif not status:
+            queue_path.unlink(missing_ok=True)  # nothing reached Label Studio: don't mark the run as sent
     if st.session_state.rq_send_log:
         _script_result(st.session_state.rq_send_log,
                        "Sent. Open Label Studio to start reviewing.",
