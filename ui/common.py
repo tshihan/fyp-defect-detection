@@ -60,6 +60,19 @@ CSS = """
         padding: 0.7rem 0.9rem;
     }
     [data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
+    /* Review & Retrain sections: a segmented control (so buttons can switch section) drawn like st.tabs */
+    .st-key-rr_section, .st-key-rr_section [data-testid="stButtonGroup"] { width: 100% !important; }
+    .st-key-rr_section [data-testid="stButtonGroup"] { box-shadow: inset 0 -2px 0 rgba(49, 51, 63, 0.1); }
+    .st-key-rr_section [data-baseweb="button-group"] { gap: 16px; flex-wrap: nowrap; border-radius: 0; }
+    .st-key-rr_section button {
+        background: transparent !important; border: none !important; border-radius: 0 !important;
+        box-shadow: none !important; padding: 0 !important; margin: 0 !important;
+        height: 40px; min-height: 40px; flex: 0 0 auto; color: inherit;
+    }
+    .st-key-rr_section button p { font-size: 14px; }
+    .st-key-rr_section button:hover,
+    .st-key-rr_section button[kind="segmented_controlActive"] { color: #2f5f8f !important; }
+    .st-key-rr_section button[kind="segmented_controlActive"] { box-shadow: inset 0 -2px 0 #2f5f8f !important; }
 </style>
 """
 
@@ -254,15 +267,25 @@ def job_stop(job):
         f.write("\n__EXIT__ stopped\n")
 
 
+_EPOCH = re.compile(r"^\s*(\d+)/(\d+)\s+[\d.]+G\s", re.M)  # Ultralytics progress line: "  13/30   8.38G ..."
+
+
+def job_epoch(job):
+    """(current, total) epoch from the log, or None before training starts or if it can't be parsed."""
+    found = _EPOCH.findall(_ANSI.sub("", job_log(job)[-30000:]).replace("\r", "\n"))
+    return (int(found[-1][0]), int(found[-1][1])) if found else None
+
+
+def job_dismiss(job):
+    """Hide a finished job's result card (kept in job.json so it stays hidden after a restart)."""
+    RETRAIN_JOB.write_text(json.dumps({**job, "dismissed": True}, indent=2))
+
+
 def job_tail(job, n=14):
     text = _ANSI.sub("", job_log(job)[-30000:])
     lines = [ln.rstrip() for ln in re.split(r"[\r\n]+", text)
              if ln.strip() and not ln.startswith("__EXIT__")]
     return "\n".join(lines[-n:])
-
-
-def fmt_change(base, new, key):
-    return f"{base[key]:.3f} → {new[key]:.3f} ({new[key] - base[key]:+.3f})"
 
 
 # ── Sidebar + page header ──────────────────────────────────────────────────────

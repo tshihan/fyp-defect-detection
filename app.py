@@ -22,14 +22,14 @@ for _key in ("batch_results", "pipeline_results", "pipeline_report_path", "rq_se
 
 ctx = sidebar()
 
+audit = st.Page(lambda: audit_page.render(ctx), title="Audit", icon=":material/fact_check:", url_path="audit")
 page = st.navigation(
     [
         st.Page(lambda: inspect_page.render(ctx), title="Inspect", icon=":material/frame_inspect:",
                 url_path="inspect", default=True),
-        st.Page(lambda: review_page.render(ctx), title="Review & Retrain", icon=":material/rate_review:",
+        st.Page(lambda: review_page.render(ctx, audit), title="Review & Retrain", icon=":material/rate_review:",
                 url_path="review"),
-        st.Page(lambda: audit_page.render(ctx), title="Audit", icon=":material/fact_check:",
-                url_path="audit"),
+        audit,
     ],
     position="top",
 )
