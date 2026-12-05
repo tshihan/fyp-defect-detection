@@ -7,107 +7,16 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from audit_data import latest_comparison, load_audit_trail, load_detection_log, load_model_history
+from audit_data import load_audit_trail, load_detection_log
 from export_audit import boxes_json, csv_text, export_all
 from generate_audit_report import REPORTS_DIR, generate_audit_report
+from ui import quality_tab
 from ui.common import ROOT, page_header
-
-# Validated categorical palette (light / dark steps of the same three hues)
-_SERIES = ["v1 (base)", "Control (no corrections)", "New model (with corrections)"]
-
 
 def _palette():
     dark = (st.context.theme.type == "dark") if hasattr(st.context, "theme") else False
     colors = ["#3987e5", "#d95926", "#199e70"] if dark else ["#2a78d6", "#eb6834", "#1baf7a"]
     return colors, "#c3c2b7" if dark else "#6b6a64"
-
-
-def _grouped_bars(rows, x_title, y_title, labels=True):
-    """rows: [{'x': category, 'series': name, 'value': float}] → grouped bar chart with tooltips."""
-    colors, text = _palette()
-    df = pd.DataFrame(rows)
-    order = [s for s in _SERIES if s in set(df["series"])]
-    base = alt.Chart(df).encode(
-        x=alt.X("x:N", sort=None, title=x_title, axis=alt.Axis(labelAngle=0)),
-        xOffset=alt.XOffset("series:N", sort=order),
-        y=alt.Y("value:Q", title=y_title, scale=alt.Scale(domain=[0, 1.08])),
-        color=alt.Color("series:N", sort=order,
-                        scale=alt.Scale(domain=order, range=colors[:len(order)]),
-                        legend=alt.Legend(orient="top", title=None)),
-        tooltip=[alt.Tooltip("x:N", title=x_title or "Metric"), alt.Tooltip("series:N", title="Model"),
-                 alt.Tooltip("value:Q", title="Score", format=".4f")],
-    )
-    chart = base.mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4, stroke=None)
-    if labels:
-        chart += base.mark_text(dy=-7, fontSize=10, color=text).encode(text=alt.Text("value:Q", format=".3f"))
-    return chart.properties(height=300)
-
-
-def _quality_tab(ctx, versions, model_runs):
-    st.markdown("## AI quality")
-    st.caption(
-        "Scores of every model version on the fixed test split, and the latest retraining compared "
-        "with v1 and with the control run (same training without corrections)."
-    )
-    dom_versions = [v for v in versions if v["domain"] == ctx.domain]
-    comp = latest_comparison(model_runs, ctx.domain)
-    if not dom_versions:
-        st.info(f"No model versions recorded for {ctx.label} yet, only the original "
-                f"`{ctx.model_path.name}`. Run a control and a retrain on the **Review & Retrain** page first.")
-        return
-
-    cur = next(v for v in dom_versions if v["current"])
-    v1 = dom_versions[0]
-    k1, k2, k3, k4 = st.columns(4, gap="small")
-    k1.metric("Current model", cur["file"], help=cur["source"])
-    for col, (key, label) in zip((k2, k3, k4), (("mAP50_95", "Test mAP@50-95"), ("mAP50", "Test mAP@50"),
-                                                 ("recall", "Test recall"))):
-        val = cur[key]
-        col.metric(label, "—" if val is None else f"{val:.3f}",
-                   delta=None if val is None or v1[key] is None or cur is v1 else f"{val - v1[key]:+.3f} vs v1")
-
-    if comp:
-        st.markdown(f"**Latest retraining** · `{comp['run']['run']}` · "
-                    f"{'✅ promoted → ' + comp['run']['promoted_as'] if comp['run']['promoted'] else '❌ not promoted'}")
-        metric_rows, class_rows = [], []
-        for key, series in (("base", _SERIES[0]), ("control", _SERIES[1]), ("new", _SERIES[2])):
-            if not comp[key]:
-                continue
-            for m, label in (("mAP50_95", "mAP@50-95"), ("mAP50", "mAP@50"), ("precision", "Precision"),
-                             ("recall", "Recall")):
-                metric_rows.append({"x": label, "series": series, "value": comp[key][m]})
-            for cls, ap in comp[key]["per_class_AP50"].items():
-                class_rows.append({"x": cls, "series": series, "value": ap})
-        st.altair_chart(_grouped_bars(metric_rows, None, "Score on fixed test split"), width="stretch")
-        st.altair_chart(_grouped_bars(class_rows, "Defect class", "AP@50", labels=False), width="stretch")
-
-        table = []
-        for m, label in (("mAP50_95", "mAP@50-95"), ("mAP50", "mAP@50"), ("precision", "Precision"),
-                         ("recall", "Recall")):
-            b, n = comp["base"][m], comp["new"][m]
-            c = comp["control"][m] if comp["control"] else None
-            table.append({"Metric": label, "v1 (base)": b, "Control": c, "New model": n,
-                          "New − v1": round(n - b, 4), "New − control": None if c is None else round(n - c, 4)})
-        st.dataframe(table, width="stretch", hide_index=True)
-        if comp["control"]:
-            gain_v1 = comp["new"]["mAP50_95"] - comp["base"]["mAP50_95"]
-            gain_ctrl = comp["new"]["mAP50_95"] - comp["control"]["mAP50_95"]
-            st.caption(
-                f"mAP@50-95: new model {gain_v1:+.4f} vs v1, {gain_ctrl:+.4f} vs control. "
-                + ("The corrections added more than extra training alone."
-                   if gain_ctrl > 0 else
-                   "Extra training alone scored at least as high, so this run does not show that the "
-                   "corrections improved mAP@50-95.")
-                + f" Test split: {comp['run']['test_images']} images, so differences of about ±0.01 may be chance."
-            )
-    st.markdown("**All versions**")
-    st.dataframe(
-        [{"Version": v["version"], "File": v["file"], "Current": "✅" if v["current"] else "",
-          "mAP50-95": v["mAP50_95"], "mAP50": v["mAP50"], "Precision": v["precision"],
-          "Recall": v["recall"], "ms/image": v["latency_ms"], "Suggested threshold": v["suggested_conf"],
-          "Source": v["source"]} for v in dom_versions],
-        width="stretch", hide_index=True,
-    )
 
 
 def _history_tab(ctx, runs, detections):
@@ -256,12 +165,11 @@ def render(ctx):
     page_header("Audit", ctx, "Model quality, every inspection and human review on record, and audit reports.")
     runs, detections, _images = load_detection_log()
     trail = load_audit_trail()
-    versions, model_runs = load_model_history()
 
     quality, history, record, reports = st.tabs(
         ["AI quality", "Inspection history", "Human review record", "Reports"])
     with quality:
-        _quality_tab(ctx, versions, model_runs)
+        quality_tab.render(ctx)
     with history:
         _history_tab(ctx, runs, detections)
     with record:
