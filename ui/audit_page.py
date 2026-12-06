@@ -3,86 +3,14 @@ import io
 import zipfile
 from pathlib import Path
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 
 from audit_data import load_audit_trail, load_detection_log
 from export_audit import boxes_json, csv_text, export_all
 from generate_audit_report import REPORTS_DIR, generate_audit_report
-from ui import quality_tab
+from ui import history_tab, quality_tab
 from ui.common import ROOT, page_header
-
-def _palette():
-    dark = (st.context.theme.type == "dark") if hasattr(st.context, "theme") else False
-    colors = ["#3987e5", "#d95926", "#199e70"] if dark else ["#2a78d6", "#eb6834", "#1baf7a"]
-    return colors, "#c3c2b7" if dark else "#6b6a64"
-
-
-def _history_tab(ctx, runs, detections):
-    st.markdown("## Inspection history")
-    st.caption("Every box the detector has found, across all runs, with its review status. "
-               "Filter, then download as CSV or as bounding-box JSON (pixel xyxy + YOLO xywhn).")
-    if not detections:
-        st.info("No inspection runs yet. Run one on the **Inspect** page.")
-        return
-    colors, _ = _palette()
-    dl = pd.DataFrame(detections)
-    f1, f2, f3, f4 = st.columns([1, 2, 2, 1.2], gap="small")
-    with f1:
-        dl_domains = st.multiselect("Product", sorted(dl["domain"].unique()), default=[ctx.domain]
-                                    if ctx.domain in set(dl["domain"]) else None,
-                                    key=f"dl_domain_{ctx.domain}")  # resets when the sidebar product changes
-    dl_f = dl[dl["domain"].isin(dl_domains)] if dl_domains else dl
-    with f2:
-        dl_runs = st.multiselect("Run", sorted(dl_f["run"].unique(), reverse=True), key="dl_run",
-                                 placeholder="All runs")
-    with f3:
-        dl_classes = st.multiselect("Class", sorted(dl_f["class"].unique()), key="dl_class",
-                                    placeholder="All classes")
-    with f4:
-        dl_conf = st.slider("Min confidence", 0.0, 1.0, 0.0, 0.05, key="dl_conf")
-    if dl_runs:
-        dl_f = dl_f[dl_f["run"].isin(dl_runs)]
-    if dl_classes:
-        dl_f = dl_f[dl_f["class"].isin(dl_classes)]
-    dl_f = dl_f[dl_f["confidence"] >= dl_conf]
-
-    g1, g2, g3, g4 = st.columns(4, gap="small")
-    g1.metric("Detections", len(dl_f))
-    g2.metric("Images", dl_f[["run", "image"]].drop_duplicates().shape[0])
-    g3.metric("Mean confidence", f"{dl_f['confidence'].mean():.1%}" if len(dl_f) else "—")
-    g4.metric("On flagged images", int(dl_f["review_status"].str.startswith("flagged").sum()))
-
-    if len(dl_f):
-        counts = dl_f.groupby("class").size().reset_index(name="detections").sort_values(
-            "detections", ascending=False)
-        st.altair_chart(
-            alt.Chart(counts).mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4, color=colors[0]).encode(
-                y=alt.Y("class:N", sort="-x", title=None),
-                x=alt.X("detections:Q", title="Detections"),
-                tooltip=["class", "detections"],
-            ).properties(height=max(120, 28 * len(counts))),
-            width="stretch",
-        )
-    st.dataframe(dl_f, width="stretch", hide_index=True, height=360)
-    if dl_f["model_inferred"].any():
-        st.caption("`model_inferred` = run made before Module 2 recorded the model; product inferred "
-                   "from the class names, model assumed to be v1.")
-    d1, d2 = st.columns(2, gap="small")
-    with d1:
-        st.download_button("Detection log (CSV)", csv_text(dl_f.to_dict("records")),
-                           "detection_log.csv", "text/csv", icon=":material/download:", key="dl_csv")
-    with d2:
-        st.download_button("Bounding boxes (JSON)", boxes_json(dl_f.to_dict("records")),
-                           "bounding_boxes.json", "application/json", icon=":material/download:", key="dl_json")
-
-    st.markdown("**Runs**")
-    st.dataframe(
-        [r for r in reversed(runs) if not dl_domains or r["domain"] in dl_domains],
-        width="stretch", hide_index=True,
-    )
-
 
 def _review_record_tab(trail):
     st.markdown("## Human review record")
@@ -161,9 +89,9 @@ def _reports_tab():
             c2.download_button("Download", p.read_bytes(), p.name, "application/pdf", key=f"m3_prev_{i}")
 
 
-def render(ctx):
+def render(ctx, review=None):
     page_header("Audit", ctx, "Model quality, every inspection and human review on record, and audit reports.")
-    runs, detections, _images = load_detection_log()
+    runs, detections, images = load_detection_log()
     trail = load_audit_trail()
 
     quality, history, record, reports = st.tabs(
@@ -171,7 +99,7 @@ def render(ctx):
     with quality:
         quality_tab.render(ctx)
     with history:
-        _history_tab(ctx, runs, detections)
+        history_tab.render(ctx, runs, detections, images, review)
     with record:
         _review_record_tab(trail)
     with reports:
