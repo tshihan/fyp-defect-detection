@@ -67,7 +67,7 @@ function ContextBar() {
     <header className="sticky top-0 z-30 flex flex-wrap items-center gap-x-5 gap-y-2 border-b bg-background/95 px-5 py-2.5 backdrop-blur">
       <label className="flex items-center gap-2 text-sm">
         <span className="text-muted-foreground">Product</span>
-        <NativeSelect aria-label="Product" value={app.domain} onChange={(e) => app.setProduct(e.target.value)}>
+        <NativeSelect aria-label="Product" title={app.config.products.map((p) => `${p.label}: ${p.model_file}`).join('\n')} value={app.domain} onChange={(e) => app.setProduct(e.target.value)}>
           {app.config.products.map((p) => <option key={p.domain} value={p.domain}>{p.label}</option>)}
         </NativeSelect>
       </label>

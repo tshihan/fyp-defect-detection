@@ -9,34 +9,13 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Hint } from '@/components/Hint'
 import { PageHeader } from '@/components/PageHeader'
 import { Async, EmptyState } from '@/components/States'
+import { CheckRow } from '@/components/StatusIcon'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { formatDate, plural } from '@/lib/format'
 import { cn } from '@/lib/utils'
-
-/** Status icon from the backend's readiness / safety-check lists. Green and red only ever mean pass / defect. */
-function StatusIcon({ icon }: { icon: string }) {
-  const base = 'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full'
-  if (icon === 'check_circle') return <span className={cn(base, 'bg-pass text-white')}><Check className="size-3.5" strokeWidth={3} /></span>
-  if (icon === 'cancel') return <span className={cn(base, 'bg-defect text-white')}><X className="size-3.5" strokeWidth={3} /></span>
-  if (icon === 'warning') return <span className={cn(base, 'bg-warn text-white')}><span className="text-xs font-bold">!</span></span>
-  return <span className={cn(base, 'border-2 border-muted-foreground/50')} />
-}
-
-function CheckRow({ icon, title, detail, children }: { icon: string; title: string; detail: string; children?: React.ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <StatusIcon icon={icon} />
-      <div className="min-w-0 text-sm">
-        <div className="font-medium">{title}</div>
-        <div className="text-muted-foreground">{detail}</div>
-        {children}
-      </div>
-    </li>
-  )
-}
 
 function ModelInUse({ model }: { model: S['ModelInUse'] }) {
   return (

@@ -2,6 +2,10 @@ import { createBrowserRouter } from 'react-router'
 import { RedirectKeep } from '@/components/AppLink'
 import { AppShell } from './AppShell'
 import { Placeholder } from './Placeholder'
+import { HistoryPage } from '@/pages/audit/HistoryPage'
+import { QualityPage } from '@/pages/audit/QualityPage'
+import { ReportsPage } from '@/pages/audit/ReportsPage'
+import { ReviewRecordPage } from '@/pages/audit/ReviewRecordPage'
 import { ConveyorPage } from '@/pages/inspect/ConveyorPage'
 import { InspectPage } from '@/pages/inspect/InspectPage'
 import { RunPage } from '@/pages/inspect/RunPage'
@@ -23,10 +27,10 @@ export const router = createBrowserRouter([
       { path: 'review/progress', element: <ReviewProgressPage /> },
       { path: 'review/retrain', element: <RetrainPage /> },
       { path: 'audit', element: <RedirectKeep to="/audit/quality" /> },
-      { path: 'audit/quality', element: <Placeholder name="AI quality" /> },
-      { path: 'audit/history/:runId?', element: <Placeholder name="History" /> },
-      { path: 'audit/reviews/:exportId?', element: <Placeholder name="Review record" /> },
-      { path: 'audit/reports', element: <Placeholder name="Reports" /> },
+      { path: 'audit/quality', element: <QualityPage /> },
+      { path: 'audit/history/:runId?', element: <HistoryPage /> },
+      { path: 'audit/reviews/:exportId?', element: <ReviewRecordPage /> },
+      { path: 'audit/reports', element: <ReportsPage /> },
       { path: '*', element: <Placeholder name="Not found" /> },
     ],
   },
