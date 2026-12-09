@@ -5,7 +5,11 @@ import type { ComponentProps } from 'react'
 function withSearch(to: To, search: string): To {
   if (typeof to !== 'string') return { search, ...to }
   const [path, own] = to.split('?')
-  return { pathname: path, search: own ? `?${own}` : search }
+  if (!own) return { pathname: path, search }
+  // A link's own parameters (e.g. ?run=…) are added to the ones already in the URL
+  const merged = new URLSearchParams(search)
+  new URLSearchParams(own).forEach((v, k) => merged.set(k, v))
+  return { pathname: path, search: `?${merged}` }
 }
 
 export function AppLink({ to, ...props }: ComponentProps<typeof Link>) {

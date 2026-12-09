@@ -105,7 +105,7 @@ function RunView({ run }: { run: S['RunDetail'] }) {
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
         <Segmented<'defects' | 'all'> value={show} onChange={setShow} options={[{ value: 'defects', label: `Defects (${defect.length})` }, { value: 'all', label: `All images (${run.images})` }]} />
-        <AppLink to="/review/queue" className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
+        <AppLink to={`/review/queue?run=${run.run}`} className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
           <Send className="size-3.5" /> Send doubtful images to review
         </AppLink>
       </div>
