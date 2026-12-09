@@ -3,50 +3,13 @@ import io
 import zipfile
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 from audit_data import load_audit_trail, load_detection_log
 from export_audit import boxes_json, csv_text, export_all
 from generate_audit_report import REPORTS_DIR, generate_audit_report
-from ui import history_tab, quality_tab
+from ui import history_tab, quality_tab, record_tab
 from ui.common import ROOT, page_header
-
-def _review_record_tab(trail):
-    st.markdown("## Human review record")
-    st.caption("Who reviewed which image, when, how, and what they changed, from every corrections "
-               "export (`module2/corrections/*/<domain>/manifest.json`).")
-    if not trail:
-        st.info("No reviews collected yet. Review images in Label Studio, then collect them on the "
-                "**Review & Retrain** page.")
-        return
-    at = pd.DataFrame(trail)
-    a1, a2 = st.columns(2, gap="small")
-    with a1:
-        at_domains = st.multiselect("Product", sorted(at["domain"].unique()), key="at_domain",
-                                    placeholder="All products")
-    with a2:
-        at_reviewers = st.multiselect("Reviewer", sorted(at["reviewer"].dropna().unique()), key="at_reviewer",
-                                      placeholder="All reviewers")
-    if at_domains:
-        at = at[at["domain"].isin(at_domains)]
-    if at_reviewers:
-        at = at[at["reviewer"].isin(at_reviewers)]
-
-    h1, h2, h3, h4 = st.columns(4, gap="small")
-    h1.metric("Images reviewed", len(at))
-    h2.metric("Corrected", int((~at["unchanged"]).sum()), help="Reviewer changed at least one box")
-    h3.metric("Boxes removed / changed", int(at["boxes_removed_or_changed"].sum()))
-    h4.metric("Boxes added / changed", int(at["boxes_added_or_changed"].sum()))
-    simulated = at[~at["review_mode"].str.startswith("Label Studio")]
-    if len(simulated):
-        st.warning(f"{len(simulated)} review(s) are **{simulated['review_mode'].iloc[0]}**: the dataset's "
-                   "ground-truth labels were submitted in place of a human reviewer, so they are not human "
-                   "judgements. A ground-truth box never matches a predicted box exactly, so these keep 0 boxes.")
-    st.dataframe(at, width="stretch", hide_index=True, height=360)
-    st.download_button("Audit trail (CSV)", csv_text(at.to_dict("records")),
-                       "annotator_audit_trail.csv", "text/csv", icon=":material/download:", key="at_csv")
-
 
 def _reports_tab():
     st.markdown("## Reports")
@@ -101,6 +64,6 @@ def render(ctx, review=None):
     with history:
         history_tab.render(ctx, runs, detections, images, review)
     with record:
-        _review_record_tab(trail)
+        record_tab.render(ctx, trail)
     with reports:
         _reports_tab()

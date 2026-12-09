@@ -55,12 +55,85 @@ def _review_status(queue):
     return status
 
 
+MATCH_IOU = 0.5  # a reviewer's box overlapping the AI's by at least this much is the same box
+
+
+def _iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def match_boxes(predicted, final, iou=MATCH_IOU):
+    """Pair the AI's boxes with the reviewer's by overlap: [{'class', 'xyxy'}] each → counts and pairs.
+
+    Pairs are taken greedily, best overlap first. A pair with the same class is kept (small moves or
+    resizes are fine), a pair with another class is a class change, the AI's unpaired boxes were removed
+    and the reviewer's unpaired boxes were added."""
+    pairs = sorted(((_iou(p["xyxy"], f["xyxy"]), i, j) for i, p in enumerate(predicted)
+                    for j, f in enumerate(final)), reverse=True)
+    used_p, used_f, kept, changed = set(), set(), [], []
+    for score, i, j in pairs:
+        if score < iou or i in used_p or j in used_f:
+            continue
+        used_p.add(i), used_f.add(j)
+        (kept if predicted[i]["class"] == final[j]["class"] else changed).append((i, j))
+    removed = [i for i in range(len(predicted)) if i not in used_p]
+    added = [j for j in range(len(final)) if j not in used_f]
+    if changed or (removed and added):
+        verdict = "redrawn"
+    elif added:
+        verdict = "missed"
+    elif removed:
+        verdict = "non_defect"
+    else:
+        verdict = "agreed"
+    return {"kept": kept, "class_changed": changed, "removed": removed, "added": added, "verdict": verdict}
+
+
+def _queue_items(run):
+    path = OUTPUT_DIR / str(run) / "review_queue.json"
+    if not path.exists():
+        return {}
+    q = json.loads(path.read_text())
+    return {i["filename"]: i for i in q.get("queue", []) if isinstance(i, dict)}
+
+
+def review_boxes(export_dir, manifest_row, queue_items):
+    """(predicted, final, width, height) for one review: the boxes sent to Label Studio (from the run's
+    review queue) and the reviewer's boxes (the export's YOLO label), both as pixel xyxy."""
+    item = queue_items.get(manifest_row["filename"])
+    if item is None:
+        return None
+    w, h = item.get("image_width"), item.get("image_height")
+    predicted = [{"class": d["class"], "xyxy": d["bbox_xyxy"], "confidence": d.get("confidence")}
+                 for d in item["detections"]]
+    names = (export_dir / "classes.txt").read_text().split()
+    label = export_dir / "labels" / f"{Path(manifest_row['filename']).stem}.txt"
+    final = []
+    if label.exists() and w and h:
+        for line in label.read_text().splitlines():
+            if line.strip():
+                c, x, y, bw, bh = line.split()[:5]
+                x, y, bw, bh = float(x) * w, float(y) * h, float(bw) * w, float(bh) * h
+                final.append({"class": names[int(c)], "xyxy": [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2]})
+    return predicted, final, w, h
+
+
 def load_audit_trail(corrections_dir=CORRECTIONS_DIR):
-    """One row per reviewed image, from every corrections export."""
-    rows = []
+    """One row per reviewed image, from every corrections export. The boxes_* counts are the exact
+    matches Label Studio recorded; matched_* and verdict compare the boxes by overlap instead."""
+    rows, queues = [], {}
     for manifest in sorted(Path(corrections_dir).glob("*/*/manifest.json")):
         domain, export = manifest.parent.name, manifest.parent.parent.name
         for m in json.loads(manifest.read_text()):
+            run = m.get("source_run")
+            if run not in queues:
+                queues[run] = _queue_items(run)
+            boxes = review_boxes(manifest.parent, m, queues[run])
+            match = match_boxes(boxes[0], boxes[1]) if boxes else None
             rows.append({
                 "export": export,
                 "domain": domain,
@@ -78,6 +151,11 @@ def load_audit_trail(corrections_dir=CORRECTIONS_DIR):
                 "boxes_added_or_changed": m.get("boxes_added_or_changed"),
                 "unchanged": m.get("unchanged"),
                 "label_studio_task": m.get("task_id"),
+                "matched_kept": len(match["kept"]) if match else None,
+                "matched_class_changed": len(match["class_changed"]) if match else None,
+                "matched_removed": len(match["removed"]) if match else None,
+                "matched_added": len(match["added"]) if match else None,
+                "verdict": match["verdict"] if match else ("agreed" if m.get("unchanged") else "redrawn"),
             })
     return rows
 
@@ -110,7 +188,7 @@ def load_detection_log(output_dir=OUTPUT_DIR, corrections_dir=CORRECTIONS_DIR):
         for r in results:
             review = status.get(r["filename"], "not screened")
             correction = reviewed.get((run_dir.name, r["filename"]))
-            reviewed_label = ("corrected" if not correction["unchanged"] else "accepted as-is") if correction else ""
+            reviewed_label = ("accepted as-is" if correction["verdict"] == "agreed" else "corrected") if correction else ""
             images.append({
                 "run": run_dir.name, "run_time": run_time, "domain": domain, "model": model,
                 "image": r["filename"], "detections": len(r["detections"]),
