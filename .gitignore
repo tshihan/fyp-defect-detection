@@ -1,2 +1,10 @@
 # Roboflow datasets (large, re-downloadable)
 datasets/
+
+# Web app
+node_modules/
+frontend/dist/
+.pytest_cache/
+.ruff_cache/
+frontend/test-results/
+frontend/playwright-report/
