@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
-const STEEL_INPUT = path.join(ROOT, 'module1', 'input_images', 'steel')
+const STEEL_INPUT = path.join(ROOT, 'data', 'input_images', 'steel')
 
 /** Collects everything that would show up as a red flag in the browser console or network tab. */
 function watch(page: Page) {
@@ -59,7 +59,7 @@ test('context bar: switching product keeps the page and resets folder and thresh
 
 test('inspect uploaded images → run page → lightbox', async ({ page }) => {
   const files = fs.readdirSync(STEEL_INPUT).filter((f) => /\.(jpe?g|png)$/i.test(f)).slice(0, 3)
-  test.skip(files.length < 3, 'needs three images in module1/input_images/steel')
+  test.skip(files.length < 3, 'needs three images in data/input_images/steel')
   const problems = watch(page)
   let uploadedFolder: string | undefined
   let runId: string | undefined
@@ -84,8 +84,8 @@ test('inspect uploaded images → run page → lightbox', async ({ page }) => {
     expect(problems, problems.join('\n')).toEqual([])
   } finally {
     // Leave the repository's data as it was
-    if (runId) fs.rmSync(path.join(ROOT, 'module1', 'output_images', runId), { recursive: true, force: true })
-    if (uploadedFolder) fs.rmSync(path.join(ROOT, 'module1', 'input_images', 'uploads', path.basename(uploadedFolder)), { recursive: true, force: true })
+    if (runId) fs.rmSync(path.join(ROOT, 'data', 'output_images', runId), { recursive: true, force: true })
+    if (uploadedFolder) fs.rmSync(path.join(ROOT, 'data', 'input_images', 'uploads', path.basename(uploadedFolder)), { recursive: true, force: true })
   }
 })
 

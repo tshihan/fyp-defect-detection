@@ -1,13 +1,12 @@
-"""Module 1 as a service: batch inspection, single-image inspection (conveyor), uploads, saved runs and
+"""Inspection as a service: batch inspection, single-image inspection (conveyor), uploads, saved runs and
 the PDF inspection report."""
 import json
 import shutil
 from datetime import datetime
 from pathlib import Path
 
-from dataset_config import DATASETS, IMAGE_EXT, domain_of, needs_grayscale
-
 from backend import model_cache, settings
+from backend.dataset_config import DATASETS, IMAGE_EXT, domain_of, needs_grayscale
 from backend.services import context
 
 REPORT_NAME = "inspection_report.pdf"  # copy kept next to a run's results, so the run page can link it
@@ -35,7 +34,7 @@ def save_uploads(domain: str, files: list[tuple[str, bytes]]) -> str:
 def run_inspection(domain: str, folder: str, conf: float, report: bool, job=None) -> dict:
     """Inspect every image in a folder with the product's current model; optionally write the PDF report.
     Returns {run_id, images, report_url}."""
-    from predict_batch_images import predict_batch  # imports ultralytics
+    from backend.inference.predict_batch_images import predict_batch  # imports ultralytics
 
     input_dir = context.resolve_input_folder(folder)
     if not input_dir.is_dir():
@@ -65,7 +64,7 @@ def run_inspection(domain: str, folder: str, conf: float, report: bool, job=None
 
 
 def _build_report(run_id: str, results: list[dict], input_dir: Path, model_stem: str) -> str | None:
-    from generate_report import generate_report
+    from backend.inference.generate_report import generate_report
 
     path = Path(generate_report(results, str(input_dir), str(settings.INSPECTION_REPORTS_DIR), model_stem))
     shutil.copyfile(path, settings.OUTPUT_DIR / run_id / REPORT_NAME)
@@ -125,7 +124,7 @@ def load_results(run_id: str) -> list[dict]:
 
 
 def runs_for_domain(domain: str) -> list[tuple[Path, list[dict]]]:
-    """Module 1 runs (newest first) made with any version of this domain's model (pcb_best.pt, pcb_v2.pt…)."""
+    """Inspection runs (newest first) made with any version of this domain's model (pcb_best.pt, pcb_v2.pt…)."""
     runs = []
     if not settings.OUTPUT_DIR.exists():
         return runs

@@ -1,5 +1,4 @@
-# Roboflow datasets (large, re-downloadable)
-datasets/
+# Generated data, model weights and Roboflow datasets live in data/ (see data/.gitignore)
 
 # Web app
 node_modules/

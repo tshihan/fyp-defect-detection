@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Label Studio (Module 2) and the web app together: one FastAPI process serves the API and the built
+# Start Label Studio and the web app together: one FastAPI process serves the API and the built
 # React frontend on http://localhost:8000. Ctrl+C stops both.
 #
 # The frontend is built first if it is missing or older than its sources (needs pnpm).
@@ -10,7 +10,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UVICORN_BIN="$REPO_ROOT/.venv/bin/uvicorn"   # must be the .venv one: retraining reuses its Python
 DIST_INDEX="$REPO_ROOT/frontend/dist/index.html"
-LS_LOG="$REPO_ROOT/module2/labelstudio_data/labelstudio.log"
+LS_LOG="$REPO_ROOT/data/labelstudio/labelstudio.log"
 
 if [[ ! -x "$UVICORN_BIN" ]]; then
   echo "uvicorn not found in .venv — install the root requirements first:"
@@ -52,7 +52,7 @@ trap cleanup EXIT INT TERM
 
 # ── Label Studio (background, logs to file) ───────────────────────────────────
 mkdir -p "$(dirname "$LS_LOG")"
-"$REPO_ROOT/module2/start_labelstudio.sh" > "$LS_LOG" 2>&1 &
+"$REPO_ROOT/scripts/start_labelstudio.sh" > "$LS_LOG" 2>&1 &
 LS_PID=$!
 
 echo -n "Starting Label Studio"
@@ -90,7 +90,7 @@ done
 
 echo
 echo "  Web app       → http://localhost:8000"
-echo "  Label Studio  → http://localhost:8080   (login in module2/.env)"
+echo "  Label Studio  → http://localhost:8080   (login in data/.env)"
 echo "  Label Studio log: $LS_LOG"
 echo "  Press Ctrl+C to stop both."
 echo

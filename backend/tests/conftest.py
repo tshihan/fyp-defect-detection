@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import settings
+from backend.dataset_config import OUTPUT_DIR as REAL_OUTPUT_DIR  # the real runs; settings.OUTPUT_DIR is patched per test
 from backend.main import app
 from backend.services import inspect as inspect_svc
 
@@ -54,7 +55,7 @@ def tmp_output(tmp_path, monkeypatch):
 def copy_run(tmp_output):
     """Copy a real run's results.json into the temp output folder (so review queues can be written)."""
     def _copy(run_id):
-        src = settings.ROOT / "module1" / "output_images" / run_id
+        src = REAL_OUTPUT_DIR / run_id
         dst = tmp_output / run_id
         dst.mkdir()
         shutil.copy(src / "results.json", dst / "results.json")

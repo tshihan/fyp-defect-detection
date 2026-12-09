@@ -1,18 +1,18 @@
 """Set aside a fixed "production pool" of images the v1 model has never trained on (Phase 6).
 
-The pool stands in for new images from the production line: run them through Module 1,
+The pool stands in for new images from the production line: run them through the inspection step,
 review them in Label Studio, and the corrections become new training data. The pool is
 removed from the validation set at retraining time, so it is never used for model selection.
 
-The list of chosen images is saved to module2/production_pool/<domain>.txt (commit it, so the
-experiment is reproducible) and the images are copied to module1/input_images/<domain>_pool/.
+The list of chosen images is saved to data/production_pool/<domain>.txt (commit it, so the
+experiment is reproducible) and the images are copied to data/input_images/<domain>_pool/.
 Running the script again reuses the saved list unless --resample is given.
 """
 import argparse
 import random
 import shutil
 
-from dataset_config import (
+from backend.dataset_config import (
     DATASETS,
     POOL_SEED,
     base_name,

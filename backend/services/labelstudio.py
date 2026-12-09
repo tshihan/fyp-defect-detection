@@ -1,4 +1,4 @@
-"""Label Studio access: config, health check, review progress and the module2 scripts that talk to it.
+"""Label Studio access: config, health check, review progress and the review scripts that talk to it.
 The browser never calls Label Studio itself, so its API token stays on the server."""
 import json
 import os
@@ -9,9 +9,8 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 
-from dataset_config import DATASETS, collected_reviews
-
 from backend import settings
+from backend.dataset_config import DATASETS, collected_reviews
 
 HEALTH_TTL_S = 10
 _health_cache: dict[tuple, tuple[float, bool]] = {}
@@ -19,8 +18,8 @@ _health_lock = threading.Lock()
 
 
 def config() -> dict:
-    """Label Studio URL + API token from module2/.env (created by start_labelstudio.sh).
-    Environment variables take precedence, matching module2's load_env()."""
+    """Label Studio URL + API token from data/.env (created by scripts/start_labelstudio.sh).
+    Environment variables take precedence, matching the review scripts' load_env()."""
     cfg = {"LS_URL": "http://localhost:8080"}
     if settings.LS_ENV.exists():
         for line in settings.LS_ENV.read_text().splitlines():
@@ -110,11 +109,11 @@ def progress(domain: str) -> dict:
             "already_collected": max(reviewed - new, 0)}
 
 
-def run_script(*args: str) -> tuple[bool, str]:
-    """Run a module2 Label Studio script in .venv-labelstudio; returns (ok, combined output)."""
+def run_script(module: str, *args: str) -> tuple[bool, str]:
+    """Run a backend/review script (given as a module name) in .venv-labelstudio; returns (ok, combined output)."""
     if not settings.LS_PYTHON.exists():
         return False, "Label Studio environment not found (.venv-labelstudio). See documentation_fyp2.md §2.2."
     proc = subprocess.run(
-        [str(settings.LS_PYTHON), *args], cwd=settings.ROOT, capture_output=True, text=True, timeout=600
+        [str(settings.LS_PYTHON), "-m", module, *args], cwd=settings.ROOT, capture_output=True, text=True, timeout=600
     )
     return proc.returncode == 0, (proc.stdout + proc.stderr).strip()

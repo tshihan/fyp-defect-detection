@@ -6,8 +6,8 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import quote
 
-from dataset_config import domain_of
-from setup_labelstudio_projects import MODULE2_DIR, PROJECTS, REPO_ROOT, load_env
+from backend.dataset_config import ENV_FILE, REPO_ROOT, domain_of
+from backend.review.setup_labelstudio_projects import PROJECTS, load_env
 
 # Must match the tag names in labelstudio/*_label_config.xml
 FROM_NAME, TO_NAME = "label", "image"
@@ -26,7 +26,7 @@ def to_local_file_url(image_path):
 
 
 def to_rectangle(det, width, height):
-    """Convert one Module 1 detection (pixel xyxy) into a Label Studio rectangle (percent xywh)."""
+    """Convert one detection (pixel xyxy) into a Label Studio rectangle (percent xywh)."""
     x1, y1, x2, y2 = det["bbox_xyxy"]
     return {
         "id": uuid.uuid4().hex[:10],
@@ -73,7 +73,7 @@ def group_tasks_by_domain(queue, source_run):
     tasks, skipped = defaultdict(list), []
     for item in queue:
         if not item.get("image_path") or not item.get("image_width"):
-            skipped.append((item["filename"], "missing image_path/size — re-run Module 1"))
+            skipped.append((item["filename"], "missing image_path/size — re-run the inspection"))
             continue
         domain = domain_for_model(item.get("model"))
         if domain is None:
@@ -122,14 +122,14 @@ def main():
 
     from label_studio_sdk import LabelStudio
 
-    load_env(MODULE2_DIR / ".env")
+    load_env(ENV_FILE)
     client = LabelStudio(base_url=os.environ["LS_URL"], api_key=os.environ["LS_API_TOKEN"])
     projects = {p.title: p for p in client.projects.list()}
 
     for domain, tasks in tasks_by_domain.items():
         title = PROJECTS[domain]["title"]
         if title not in projects:
-            raise SystemExit(f"Project '{title}' not found — run module2/setup_labelstudio_projects.py first.")
+            raise SystemExit(f"Project '{title}' not found — run backend/review/setup_labelstudio_projects.py first.")
         project = projects[title]
 
         already = existing_review_images(client, project.id)

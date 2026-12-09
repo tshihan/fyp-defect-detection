@@ -12,7 +12,7 @@ DEFAULT_SPOT_CHECK = 0.05   # fraction of auto-accepted images sent for random Q
 
 
 def select_for_review(results, review_min, accept_min, spot_check_rate, manual=(), seed=None):
-    """Split Module 1 results into a review queue and an auto-accepted list.
+    """Split inspection results into a review queue and an auto-accepted list.
 
     An image is flagged if any detection falls in [review_min, accept_min), if it is
     named in `manual`, or if it is picked by the random spot-check of auto-accepted images.
@@ -56,10 +56,10 @@ def run_warnings(results, review_min, manual=()):
     run_conf = max((r.get("conf_threshold", 0) for r in results), default=0)
     if run_conf > review_min:
         warnings.append(f"inference ran at conf>={run_conf}, so boxes between {review_min} and "
-                        f"{run_conf} were never recorded. Re-run Module 1 with --conf {review_min}.")
+                        f"{run_conf} were never recorded. Re-run the inspection with --conf {review_min}.")
     if any("image_path" not in r for r in results):
-        warnings.append("results.json has no image_path/size fields (older Module 1 run). "
-                        "Re-run Module 1 before exporting to Label Studio.")
+        warnings.append("results.json has no image_path/size fields (older run). "
+                        "Re-run the inspection before exporting to Label Studio.")
     unknown = set(manual) - {r["filename"] for r in results}
     if unknown:
         warnings.append(f"manual filenames not in this run: {', '.join(sorted(unknown))}")
@@ -96,8 +96,8 @@ def build_queue_file(results_path, total_images, queue, accepted,
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Select images from a Module 1 run for human review.")
-    parser.add_argument("--results", required=True, help="Path to a Module 1 results.json")
+    parser = argparse.ArgumentParser(description="Select images from an inspection run for human review.")
+    parser.add_argument("--results", required=True, help="Path to a run's results.json")
     parser.add_argument("--review-min", type=float, default=DEFAULT_REVIEW_MIN,
                         help=f"Ignore boxes below this confidence (default: {DEFAULT_REVIEW_MIN})")
     parser.add_argument("--accept-min", type=float, default=DEFAULT_ACCEPT_MIN,

@@ -1,7 +1,7 @@
 """Phase 6: fine-tune the current model on its training set plus reviewed corrections.
 
 Steps (see documentation_fyp2.md §8):
-  1. Collect module2/corrections/*/<domain>/ (newest correction of an image wins).
+  1. Collect data/corrections/*/<domain>/ (newest correction of an image wins).
   2. Leakage check — drop corrections of test images, and of validation images outside the
      production pool. Matched on the Roboflow base name (dataset_config.base_name).
   3. Build train/val lists: original train (+ corrections), valid minus the production pool,
@@ -9,21 +9,20 @@ Steps (see documentation_fyp2.md §8):
   4. Fine-tune from the current model with the hyperparameters stored in its checkpoint,
      so only the data changes between versions.
   5. Evaluate the current and the new model on the same test split.
-  6. Promote the new model (module1/models/<domain>_v<N>.pt) only if test mAP@50 did not drop.
-  7. Record the run in module1/models/registry.json (read by Module 3).
+  6. Promote the new model (data/models/<domain>_v<N>.pt) only if test mAP@50 did not drop.
+  7. Record the run in data/models/registry.json (read by the audit).
 
 Run with the main .venv (needs ultralytics), from the repo root:
-  .venv/bin/python module2/retrain.py --domain pcb [--epochs 30] [--dry-run]
+  .venv/bin/python -m backend.review.retrain --domain pcb [--epochs 30] [--dry-run]
 """
 import argparse
 import json
 import shutil
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
-from dataset_config import (
+from backend.dataset_config import (
     CORRECTIONS_DIR,
     DATASETS,
     IMAGE_EXT,
@@ -153,7 +152,7 @@ def build_dataset(domain, corrections_dir, run_dir, use_corrections=True):
     spec = DATASETS[domain]
     summary, train_list, val_list = plan_dataset(domain, corrections_dir, use_corrections)
     if not summary["pool_size"]:
-        print(f"  ! no production pool for {domain} — run module2/make_production_pool.py "
+        print(f"  ! no production pool for {domain} — run backend/review/make_production_pool.py "
               f"(validation set is used in full)")
 
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -192,7 +191,7 @@ def evaluate(weights, data_yaml, device, run_dir, name):
         "precision": round(float(res.box.mp), 4),
         "recall": round(float(res.box.mr), 4),
         "per_class_AP50": {names[int(c)]: round(float(ap), 4)
-                           for c, ap in zip(res.box.ap_class_index, res.box.ap50)},
+                           for c, ap in zip(res.box.ap_class_index, res.box.ap50, strict=False)},
     }
 
 
@@ -363,7 +362,7 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
     if control:
         print("  control run recorded (never promoted)")
     elif new_file:
-        print(f"  ✅ promoted → module1/models/{new_file} (now the current {domain} model)")
+        print(f"  ✅ promoted → data/models/{new_file} (now the current {domain} model)")
     elif passed:
         print("  passed, but not promoted (--no-promote)")
     else:
@@ -371,14 +370,9 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
     print(f"  recorded in {REGISTRY_PATH.relative_to(REGISTRY_PATH.parents[2])}")
 
     if new_file:
-        # Speed + suggested threshold for the new version (module1/benchmark_model.py)
-        sys.path.insert(0, str(MODELS_DIR.parent))
-        try:
-            from benchmark_model import benchmark
-        except ImportError:
-            print("  (benchmark_model.py not found — run module1/benchmark_model.py later)")
-        else:
-            benchmark(domain, new_file)
+        # Speed + suggested threshold for the new version (backend/inference/benchmark_model.py)
+        from backend.inference.benchmark_model import benchmark
+        benchmark(domain, new_file)
 
 
 def main():
@@ -387,7 +381,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=30, help="Fine-tuning epochs (default 30)")
     parser.add_argument("--device", default=None, help="mps / cpu / 0 (default: best available)")
     parser.add_argument("--corrections-dir", type=Path, default=CORRECTIONS_DIR,
-                        help="Folder of import_corrections.py exports (default module2/corrections)")
+                        help="Folder of import_corrections.py exports (default data/corrections)")
     parser.add_argument("--min-corrections", type=int, default=1,
                         help="Refuse to train with fewer NEW corrections (since the current model) than this")
     parser.add_argument("--dry-run", action="store_true", help="Build the dataset and report, do not train")

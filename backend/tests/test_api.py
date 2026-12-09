@@ -121,7 +121,7 @@ def test_send_writes_queue_and_calls_the_script(client, steel_run, copy_run, mon
     assert done["status"] == "done" and done["result"] == {"ok": True, "log": "ok", "sent": preview["flagged"] - 1}
     queue = json.loads((run_dir / "review_queue.json").read_text())
     assert drop in queue["excluded"] and len(queue["queue"]) == preview["flagged"] - 1
-    assert calls and calls[0][0] == "module2/export_to_labelstudio.py"
+    assert calls and calls[0][0] == "backend.review.export_to_labelstudio"
 
 
 def test_failed_first_send_removes_the_queue_file(client, steel_run, copy_run, monkeypatch):
@@ -151,7 +151,7 @@ def test_collect_runs_the_import_script(client, monkeypatch):
     monkeypatch.setattr(labelstudio, "run_script", lambda *a: calls.append(a) or (True, "collected"))
     job = client.post("/api/review/steel/collect").json()
     assert wait_job(client, job["job_id"])["result"]["ok"] is True
-    assert calls == [("module2/import_corrections.py", "--domain", "steel")]
+    assert calls == [("backend.review.import_corrections", "--domain", "steel")]
     monkeypatch.setattr(labelstudio, "is_online", lambda cfg=None: False)
     assert client.post("/api/review/steel/collect").status_code == 409
 
@@ -230,8 +230,7 @@ def test_single_image_for_the_conveyor(client):
 
 # ── Reports ─────────────────────────────────────────────────────────────────────
 def test_audit_pdf_and_tables_zip(client, tmp_output, tmp_path, monkeypatch):
-    import export_audit
-    import generate_audit_report
+    from backend.audit import export_audit, generate_audit_report
     monkeypatch.setattr(generate_audit_report, "REPORTS_DIR", tmp_output.parent / "audit")
     monkeypatch.setattr(export_audit, "EXPORTS_DIR", tmp_path / "exports")
     done = wait_job(client, client.post("/api/audit/reports").json()["job_id"], timeout=240)

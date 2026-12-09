@@ -1,12 +1,6 @@
-"""FastAPI backend for the defect detection pipeline.
+"""Defect detection pipeline.
 
-Exposes the module1/2/3 logic (kept as plain scripts) to the React frontend. Importing this package
-makes those script folders importable.
+The web layer (main.py, routers/, schemas/, services/) drives the pipeline code in inference/, review/ and
+audit/; dataset_config.py holds the paths and per-product settings they all share. Generated data lives in
+data/, outside this package.
 """
-import sys
-from pathlib import Path
-
-_ROOT = Path(__file__).resolve().parents[1]
-for _p in (_ROOT / "module1", _ROOT / "module2", _ROOT / "module3"):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))

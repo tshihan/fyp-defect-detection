@@ -7,27 +7,26 @@
      box extraction+JSON  ≤ 0.5 s   boxes → dicts, JSON serialisation, write to disk
      Label Studio export  ≤ 2.0 s   import one task with its pre-annotations, until LS confirms
                                     (temporary project, deleted afterwards — needs Label Studio running)
-   plus, outside the budget: saving the annotated image (Module 1 does this per image) and PDF report
+   plus, outside the budget: saving the annotated image (the inspection does this per image) and PDF report
    generation for the whole batch (FYP1 latency testing, no budget set).
-   The same code paths as Module 1 / Module 2, on test-split images after a few warm-up images,
-   on the device Module 1 uses (Ultralytics' default). A stage passes if its p95 is within budget.
+   The same code paths as the inspection and review steps, on test-split images after a few warm-up images,
+   on the device the inspection uses (Ultralytics' default). A stage passes if its p95 is within budget.
 2. Suggested threshold: validates on the validation split (minus the production pool — never the
    test split, which must stay untouched for scoring) and picks the confidence with the best F1
    (the best balance between catching defects and avoiding false alarms).
 
-Results are stored in module1/models/registry.json under the model version ("benchmark").
+Results are stored in data/models/registry.json under the model version ("benchmark").
 
 Usage (main .venv, from the repo root; start Label Studio first to include the export stage):
-  .venv/bin/python module1/benchmark_model.py --domain steel            # current steel model
-  .venv/bin/python module1/benchmark_model.py --domain all
-  .venv/bin/python module1/benchmark_model.py --domain pcb --model pcb_best.pt --images 100
+  .venv/bin/python -m backend.inference.benchmark_model --domain steel            # current steel model
+  .venv/bin/python -m backend.inference.benchmark_model --domain all
+  .venv/bin/python -m backend.inference.benchmark_model --domain pcb --model pcb_best.pt --images 100
 """
 import argparse
 import json
 import platform
 import statistics
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.request
@@ -36,11 +35,9 @@ from pathlib import Path
 
 import cv2
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "module2"))
-sys.path.insert(0, str(ROOT / "module1"))
-from dataset_config import DATASETS, MODELS_DIR, base_name, load_pool, split_images  # noqa: E402
-from retrain import load_registry, save_registry  # noqa: E402
+from backend.dataset_config import DATASETS, ENV_FILE, MODELS_DIR, base_name, load_pool, split_images
+from backend.dataset_config import REPO_ROOT as ROOT
+from backend.review.retrain import load_registry, save_registry
 
 WARMUP_IMAGES = 5
 LS_PYTHON = ROOT / ".venv-labelstudio" / "bin" / "python"
@@ -86,7 +83,7 @@ def benchmark_pipeline(model, domain, n_images, model_file):
     model_only, pre, inf, post, items = [], [], [], [], []
 
     for i, path in enumerate(images):
-        # Same steps as module1/predict_batch_images.py
+        # Same steps as backend/inference/predict_batch_images.py
         t0 = time.perf_counter()
         img = cv2.imread(str(path))
         img_for_model = (cv2.cvtColor(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.COLOR_GRAY2BGR)
@@ -168,7 +165,7 @@ def benchmark_pipeline(model, domain, n_images, model_file):
 
 def _label_studio_online():
     import os
-    env = ROOT / "module2" / ".env"
+    env = ENV_FILE
     url = "http://localhost:8080"
     if env.exists():
         for line in env.read_text().splitlines():
@@ -182,13 +179,13 @@ def _label_studio_online():
 
 
 def _time_label_studio_export(items, domain, tmp):
-    """Per-image Label Studio import times (ms) via module2/benchmark_ls_export.py, or [] if unavailable."""
+    """Per-image Label Studio import times (ms) via backend/review/benchmark_ls_export.py, or [] if unavailable."""
     if not LS_PYTHON.exists() or not _label_studio_online():
         print("  ! Label Studio not running — export stage not measured (start it with ./start_all.sh)")
         return []
     items_file = tmp / "ls_items.json"
     items_file.write_text(json.dumps(items))
-    proc = subprocess.run([str(LS_PYTHON), "module2/benchmark_ls_export.py", "--items", str(items_file),
+    proc = subprocess.run([str(LS_PYTHON), "-m", "backend.review.benchmark_ls_export", "--items", str(items_file),
                            "--domain", domain], cwd=ROOT, capture_output=True, text=True, timeout=900)
     if proc.returncode != 0:
         print("  ! Label Studio export benchmark failed:\n" + (proc.stdout + proc.stderr)[-1500:])
@@ -197,7 +194,7 @@ def _time_label_studio_export(items, domain, tmp):
 
 
 def _time_pdf(items, domain, tmp, model_file):
-    """Seconds to generate Module 1's PDF report for the benchmark images."""
+    """Seconds to generate the inspection PDF report for the benchmark images."""
     from generate_report import generate_report
     t0 = time.perf_counter()
     generate_report(items, DATASETS[domain]["root"] / "test" / "images", tmp / "pdf", model_name=model_file)
@@ -263,14 +260,14 @@ def benchmark(domain, model_file=None, n_images=50):
     version["benchmark"] = {"measured_at": datetime.now().isoformat(timespec="seconds"),
                             "latency": latency, "pipeline": pipeline, "threshold": threshold}
     save_registry(registry)
-    print("  saved to module1/models/registry.json")
+    print("  saved to data/models/registry.json")
     return version["benchmark"]
 
 
 def main():
     parser = argparse.ArgumentParser(description="End-to-end latency benchmark (FYP1 NFR) + suggested confidence threshold.")
     parser.add_argument("--domain", choices=[*DATASETS, "all"], required=True)
-    parser.add_argument("--model", default=None, help="Model file in module1/models (default: current version)")
+    parser.add_argument("--model", default=None, help="Model file in data/models (default: current version)")
     parser.add_argument("--images", type=int, default=50, help="Timed test images (default 50)")
     args = parser.parse_args()
     for domain in (list(DATASETS) if args.domain == "all" else [args.domain]):

@@ -1,11 +1,11 @@
 """Time the Label Studio export step per image, for the end-to-end latency benchmark (NFR ≤ 5 s/image).
 
-Called by module1/benchmark_model.py (runs in .venv-labelstudio, which has the SDK). For each image it
+Called by backend/inference/benchmark_model.py (runs in .venv-labelstudio, which has the SDK). For each image it
 builds the same task as export_to_labelstudio.py (image + model boxes as pre-annotations) and times
 the import API call until Label Studio confirms it. Tasks go into a TEMPORARY project that is
 deleted afterwards, so the real review projects are untouched.
 
-Input: a JSON list of Module 1 result items (image_path, image_width/height, model, detections).
+Input: a JSON list of inference result items (image_path, image_width/height, model, detections).
 Output (stdout, last line): {"times_ms": [...], "project_deleted": true}
 """
 import argparse
@@ -14,19 +14,20 @@ import os
 import time
 from datetime import datetime
 
-from export_to_labelstudio import build_task
-from setup_labelstudio_projects import MODULE2_DIR, PROJECTS, load_env
+from backend.dataset_config import ENV_FILE
+from backend.review.export_to_labelstudio import build_task
+from backend.review.setup_labelstudio_projects import PROJECTS, load_env
 
 
 def main():
     parser = argparse.ArgumentParser(description="Time Label Studio task import per image.")
-    parser.add_argument("--items", required=True, help="JSON file with Module 1 result items")
+    parser.add_argument("--items", required=True, help="JSON file with inference result items")
     parser.add_argument("--domain", choices=list(PROJECTS), required=True)
     args = parser.parse_args()
 
     with open(args.items) as f:
         items = json.load(f)
-    load_env(MODULE2_DIR / ".env")
+    load_env(ENV_FILE)
     from label_studio_sdk import LabelStudio
     client = LabelStudio(base_url=os.environ["LS_URL"], api_key=os.environ["LS_API_TOKEN"])
 

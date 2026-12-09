@@ -19,7 +19,7 @@ def list_reports(limit: int = 10) -> list[dict]:
 
 
 def generate_pdf(job=None) -> dict:
-    from generate_audit_report import generate_audit_report  # matplotlib + fpdf2
+    from backend.audit.generate_audit_report import generate_audit_report  # matplotlib + fpdf2
 
     if job:
         job.update(0.2, "Building the report…")
@@ -28,8 +28,8 @@ def generate_pdf(job=None) -> dict:
 
 
 def tables_zip() -> tuple[bytes, Path]:
-    """Export every audit table (also written to module3/exports/<timestamp>/) and zip them."""
-    from export_audit import export_all
+    """Export every audit table (also written to data/audit_exports/<timestamp>/) and zip them."""
+    from backend.audit.export_audit import export_all
 
     out_dir, files = export_all()
     buf = io.BytesIO()

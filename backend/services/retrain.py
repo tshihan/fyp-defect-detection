@@ -3,8 +3,9 @@ retrain is worth running now, the running job, and past runs in plain language."
 from datetime import datetime
 from functools import lru_cache
 
-from dataset_config import DATASETS
-from retrain import (
+from backend import retrain_job
+from backend.dataset_config import DATASETS
+from backend.review.retrain import (
     MAX_CLASS_AP50_DROP,
     MAX_MAP50_DROP,
     MIN_CLASS_BOXES,
@@ -14,8 +15,6 @@ from retrain import (
     plan_dataset,
     test_box_counts,
 )
-
-from backend import retrain_job
 from backend.services.text import and_join, duration, pair, pretty, tradeoff, when
 
 DEFAULT_EPOCHS = 30
@@ -80,7 +79,7 @@ def readiness(entry: dict, plan, plan_error, rt_new: int, control, epochs: int):
         title, step = "Not yet: the training data can't be prepared.", "review"
     elif not plan["pool_size"]:
         items.append(("cancel", "No production pool yet",
-                      "Create it with `.venv/bin/python module2/make_production_pool.py`."))
+                      "Create it with `.venv/bin/python -m backend.review.make_production_pool`."))
         title, step = "Not yet: there is no production pool to review.", "review"
     elif not plan["corrections_used"]:
         items.append(("cancel", "No corrections collected yet",

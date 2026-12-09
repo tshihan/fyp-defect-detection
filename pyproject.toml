@@ -1,6 +1,7 @@
 [tool.ruff]
 line-length = 125
 target-version = "py310"
+extend-exclude = ["backend/notebooks"]  # training notebooks, run on Lightning AI
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B"]

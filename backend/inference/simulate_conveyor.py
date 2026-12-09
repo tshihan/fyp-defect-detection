@@ -1,5 +1,4 @@
 import argparse
-import sys
 import time
 from pathlib import Path
 
@@ -7,8 +6,8 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
-from dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS, needs_grayscale  # noqa: E402
+from backend.dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS
+from backend.dataset_config import INPUT_IMAGES_DIR, OUTPUT_DIR, needs_grayscale
 
 _BELT_BG = (40, 40, 40)
 _BELT_LINE = (60, 60, 60)
@@ -119,7 +118,7 @@ def run_conveyor(model_path, input_dir, conf, fps):
                 return
 
             if key == ord("s"):
-                save_path = input_dir.parent / "output_images" / f"conveyor_{idx:04d}_{img_path.stem}.jpg"
+                save_path = OUTPUT_DIR / f"conveyor_{idx:04d}_{img_path.stem}.jpg"
                 save_path.parent.mkdir(parents=True, exist_ok=True)
                 cv2.imwrite(str(save_path), annotated)
                 print(f"Saved: {save_path}")
@@ -142,7 +141,7 @@ def main():
         description="Simulate real-time conveyor belt inspection from a folder of images."
     )
     parser.add_argument("--model", required=True, help="Path to best.pt")
-    parser.add_argument("--input", default="input_images", help="Folder of images (default: input_images)")
+    parser.add_argument("--input", default=str(INPUT_IMAGES_DIR), help="Folder of images (default: data/input_images)")
     parser.add_argument("--conf", type=float, default=0.5, help="Confidence threshold (default: 0.5)")
     parser.add_argument("--fps", type=float, default=2.0, help="Inspection speed in images/sec (default: 2)")
     args = parser.parse_args()

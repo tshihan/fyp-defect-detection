@@ -53,7 +53,7 @@ def test_line_card_direction():
 
 # ── folders and files ───────────────────────────────────────────────────────────
 def test_resolve_input_folder_refuses_escape():
-    for bad in ("..", "../module1", "steel/../../..", "/etc"):
+    for bad in ("..", "../data", "steel/../../..", "/etc"):
         with pytest.raises(ValueError):
             context.resolve_input_folder(bad)
     assert context.resolve_input_folder("steel").name == "steel"
@@ -101,8 +101,8 @@ def test_registry_is_read_per_call(tmp_path, monkeypatch):
     """A promoted model must show up without a restart (it is not cached at import)."""
     import json
 
-    import dataset_config
-    from retrain import load_registry
+    from backend import dataset_config
+    from backend.review.retrain import load_registry
 
     reg = load_registry()
     first = reg["steel"]["versions"][0]["file"]

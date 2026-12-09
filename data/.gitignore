@@ -1,0 +1,8 @@
+# Everything under data/ is generated, downloaded or specific to one machine, so it stays out of git,
+# except the two small files that make the experiment reproducible.
+*
+!.gitignore
+!models/
+!models/registry.json
+!production_pool/
+!production_pool/*.txt

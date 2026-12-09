@@ -1,14 +1,14 @@
-"""Module 3: PDF audit report across the whole pipeline.
+"""PDF audit report across the whole pipeline.
 
 Sections:
   1. Summary                — what the pipeline has processed, current model per domain
   2. Model versions         — test scores of every version (fixed test split)
   3. Retraining             — every run, v1 vs control vs new model (charts), promotion checks
   4. Annotator audit trail  — who reviewed what, when, how, and what changed
-  5. Detection log          — every Module 1 run and the defect classes found
+  5. Detection log          — every inspection run and the defect classes found
 
 Usage (from the repo root, main .venv — needs matplotlib and fpdf2):
-  .venv/bin/python module3/generate_audit_report.py [--output DIR]
+  .venv/bin/python -m backend.audit.generate_audit_report [--output DIR]
 """
 import argparse
 import tempfile
@@ -22,15 +22,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from fpdf import FPDF  # noqa: E402
 
-from audit_data import (  # noqa: E402
-    ROOT,
+from backend.audit.audit_data import (  # noqa: E402
+    latest_comparison,
     load_audit_trail,
     load_detection_log,
     load_model_history,
-    latest_comparison,
 )
-
-REPORTS_DIR = ROOT / "module3" / "reports"
+from backend.dataset_config import AUDIT_REPORTS_DIR as REPORTS_DIR  # noqa: E402
 
 # Categorical palette (validated: CVD-safe on a light surface; aqua < 3:1 so bars carry value labels)
 SERIES = [("v1 (base)", "#2a78d6"), ("Control (no corrections)", "#eb6834"), ("New model (with corrections)", "#1baf7a")]
@@ -55,7 +53,7 @@ def _grouped_bars(ax, categories, series_values, ylabel):
         xs = [c + (i - (n - 1) / 2) * width for c in range(len(categories))]
         ys = [v if v is not None else 0 for v in values]
         bars = ax.bar(xs, ys, width * 0.9, color=color, label=label, edgecolor="white", linewidth=1, zorder=3)
-        for bar, v in zip(bars, values):
+        for bar, v in zip(bars, values, strict=False):
             if v is not None:
                 ax.text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 0.01, f"{v:.3f}",
                         ha="center", va="bottom", fontsize=6.5, color=INK_MUTED, rotation=90)
@@ -74,7 +72,7 @@ def _grouped_bars(ax, categories, series_values, ylabel):
 def comparison_chart(comp, path):
     fig, ax = plt.subplots(figsize=(7.2, 3.0), dpi=200)
     series = [(label, color, [comp[key][m] if comp[key] else None for m, _ in METRICS])
-              for (label, color), key in zip(SERIES, ("base", "control", "new"))]
+              for (label, color), key in zip(SERIES, ("base", "control", "new"), strict=False)]
     _grouped_bars(ax, [label for _, label in METRICS], series, "Score on fixed test split")
     fig.tight_layout()
     fig.savefig(path)
@@ -85,7 +83,7 @@ def per_class_chart(comp, path):
     classes = list(comp["base"]["per_class_AP50"])
     fig, ax = plt.subplots(figsize=(7.2, 3.0), dpi=200)
     series = [(label, color, [comp[key]["per_class_AP50"].get(c) if comp[key] else None for c in classes])
-              for (label, color), key in zip(SERIES, ("base", "control", "new"))]
+              for (label, color), key in zip(SERIES, ("base", "control", "new"), strict=False)]
     _grouped_bars(ax, [c.replace("_", " ") for c in classes], series, "AP@50 per class")
     fig.tight_layout()
     fig.savefig(path)
@@ -144,7 +142,7 @@ class _AuditPDF(FPDF):
             if self.get_y() > self.h - 22:
                 self.add_page()
                 head()
-            for (_, width, align), value in zip(cols, row):
+            for (_, width, align), value in zip(cols, row, strict=False):
                 text = _ascii("" if value is None else value)
                 while text and self.get_string_width(text) > width - 2:
                     text = text[:-2] + "~"
@@ -292,7 +290,8 @@ def generate_audit_report(output_dir=None):
             pdf.cell(0, 6, "Promotion checks (new model vs v1)", new_x="LMARGIN", new_y="NEXT")
             pdf.set_font("Helvetica", "", 8.5)
             for c in run["checks"]:
-                pdf.multi_cell(0, 4.5, _ascii(f"[{'PASS' if c['passed'] else 'FAIL'}] {c['check']}: {c['detail']}"), new_x="LMARGIN", new_y="NEXT")
+                status = "PASS" if c["passed"] else "FAIL"
+                pdf.multi_cell(0, 4.5, _ascii(f"[{status}] {c['check']}: {c['detail']}"), new_x="LMARGIN", new_y="NEXT")
             outcome = (f"Promoted as {run['promoted_as']}." if run["promoted"]
                        else f"Not promoted; {run['base_model']} stayed current.")
             pdf.ln(1)
@@ -302,7 +301,7 @@ def generate_audit_report(output_dir=None):
                         "to separate the effect of the corrections from the effect of extra training."
                         if comp["control_run"] else "No control run was recorded for this retrain."))
     else:
-        pdf.note("No retraining runs recorded yet (module1/models/registry.json).")
+        pdf.note("No retraining runs recorded yet (data/models/registry.json).")
 
     # 4. Annotator audit trail ───────────────────────────────────────────────────
     pdf.add_page()
@@ -355,7 +354,7 @@ def generate_audit_report(output_dir=None):
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(0, 6, "Defects found per class (all runs)", new_x="LMARGIN", new_y="NEXT")
     pdf.table([("Domain", 25, "L"), ("Class", 50, "L"), ("Detections", 25, "C"), ("Share", 25, "C")], rows, size=8)
-    pdf.note("The full per-box log with coordinates is available as CSV/JSON from module3/export_audit.py "
+    pdf.note("The full per-box log with coordinates is available as CSV/JSON from backend/audit/export_audit.py "
              "or the Inspection history page of the web app.")
 
     path = output_dir / f"audit_report_{datetime.now():%Y-%m-%d_%H%M%S}.pdf"
@@ -364,8 +363,8 @@ def generate_audit_report(output_dir=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate the Module 3 pipeline audit report (PDF).")
-    parser.add_argument("--output", default=None, help="Output folder (default module3/reports)")
+    parser = argparse.ArgumentParser(description="Generate the pipeline audit report (PDF).")
+    parser.add_argument("--output", default=None, help="Output folder (default data/audit_reports)")
     print(f"Audit report saved → {generate_audit_report(parser.parse_args().output)}")
 
 

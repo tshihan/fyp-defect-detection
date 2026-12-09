@@ -1,13 +1,14 @@
-"""Module 2 review side: which images to send to Label Studio, what already happened to a run's queue,
+"""The review side: which images to send to Label Studio, what already happened to a run's queue,
 review progress and the latest collected corrections."""
 import json
 import re
 from datetime import datetime
 from pathlib import Path
 
-from dataset_config import CORRECTIONS_DIR
-from retrain import load_registry
-from select_for_review import (
+from backend import settings
+from backend.dataset_config import CORRECTIONS_DIR
+from backend.review.retrain import load_registry
+from backend.review.select_for_review import (
     DEFAULT_ACCEPT_MIN,
     DEFAULT_REVIEW_MIN,
     DEFAULT_SPOT_CHECK,
@@ -15,8 +16,6 @@ from select_for_review import (
     run_warnings,
     select_for_review,
 )
-
-from backend import settings
 from backend.services import context, inspect, labelstudio
 
 
@@ -122,7 +121,7 @@ def send_to_label_studio(domain: str, run_id: str, review_min: float, accept_min
     queue_path.write_text(json.dumps(queue_file, indent=2))
     if job:
         job.update(0.3, "Sending to Label Studio…")
-    ok, log = labelstudio.run_script("module2/export_to_labelstudio.py", "--queue", str(queue_path))
+    ok, log = labelstudio.run_script("backend.review.export_to_labelstudio", "--queue", str(queue_path))
     if not ok and not already_sent:
         queue_path.unlink(missing_ok=True)  # nothing reached Label Studio: don't mark the run as sent
     return {"ok": ok, "log": log, "sent": len(to_send)}
@@ -131,7 +130,7 @@ def send_to_label_studio(domain: str, run_id: str, review_min: float, accept_min
 def collect_corrections(domain: str, job=None) -> dict:
     if job:
         job.update(0.3, "Collecting corrections…")
-    ok, log = labelstudio.run_script("module2/import_corrections.py", "--domain", domain)
+    ok, log = labelstudio.run_script("backend.review.import_corrections", "--domain", domain)
     return {"ok": ok, "log": log}
 
 

@@ -1,6 +1,5 @@
 import argparse
 import json
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -8,8 +7,8 @@ from pathlib import Path
 import cv2
 from ultralytics import YOLO
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
-from dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS, needs_grayscale  # noqa: E402
+from backend.dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS
+from backend.dataset_config import OUTPUT_DIR, needs_grayscale
 
 
 def predict_batch(model_path, input_dir, conf, output_dir, progress=None, model=None):
@@ -62,7 +61,7 @@ def predict_batch(model_path, input_dir, conf, output_dir, progress=None, model=
         ]
         classes_found = ", ".join(sorted({d["class"] for d in detections})) or "-"
 
-        # image_path, size, model and conf are needed by Module 2 (HITL review export)
+        # image_path, size, model and conf are needed by the review step (Label Studio export)
         height, width = img.shape[:2]
         all_results.append({
             "filename": img_path.name,
@@ -98,7 +97,7 @@ def main():
     parser.add_argument("--model", required=True, help="Path to best.pt")
     parser.add_argument("--input", required=True, help="Input folder containing images")
     parser.add_argument("--conf", type=float, default=0.5, help="Confidence threshold (default: 0.5)")
-    parser.add_argument("--output", default="output_images", help="Output folder (default: output_images)")
+    parser.add_argument("--output", default=str(OUTPUT_DIR), help="Output folder (default: data/output_images)")
     args = parser.parse_args()
 
     predict_batch(args.model, args.input, args.conf, args.output)

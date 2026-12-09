@@ -1,15 +1,15 @@
-"""Module 3: export the audit tables as CSV / JSON files.
+"""Audit: export the audit tables as CSV / JSON files.
 
-Writes module3/exports/<timestamp>/:
+Writes data/audit_exports/<timestamp>/:
   detection_log.csv          one row per detected box (run, model, class, confidence, pixel box, review status)
   bounding_boxes.json        the same boxes grouped per image, in pixel xyxy and normalised YOLO xywh
-  run_summary.csv            one row per Module 1 run
+  run_summary.csv            one row per inspection run
   annotator_audit_trail.csv  one row per reviewed image (reviewer, mode, time, boxes kept/removed/added)
   model_versions.csv         every model version with its test scores
   retraining_runs.csv        every retraining / control run with old -> new scores and the checks
 
 Usage (from the repo root, either virtualenv):
-  python module3/export_audit.py [--output DIR]
+  python -m backend.audit.export_audit [--output DIR]
 """
 import argparse
 import csv
@@ -19,9 +19,8 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from audit_data import ROOT, load_audit_trail, load_detection_log, load_model_history
-
-EXPORTS_DIR = ROOT / "module3" / "exports"
+from backend.audit.audit_data import load_audit_trail, load_detection_log, load_model_history
+from backend.dataset_config import AUDIT_EXPORTS_DIR as EXPORTS_DIR
 
 
 def _flat(value):
@@ -76,8 +75,8 @@ def export_all(out_dir=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Export Module 3 audit tables as CSV/JSON.")
-    parser.add_argument("--output", default=None, help="Output folder (default module3/exports/<timestamp>)")
+    parser = argparse.ArgumentParser(description="Export the audit tables as CSV/JSON.")
+    parser.add_argument("--output", default=None, help="Output folder (default data/audit_exports/<timestamp>)")
     out_dir, files = export_all(parser.parse_args().output)
     for name, text in files.items():
         print(f"  {name:28s} {len(text.splitlines()):6d} lines")

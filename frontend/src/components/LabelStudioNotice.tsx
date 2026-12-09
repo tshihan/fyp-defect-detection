@@ -10,7 +10,7 @@ export function LabelStudioNotice({ doing }: { doing: string }) {
       <CloudOff className="mt-0.5 size-4 shrink-0" />
       <span>
         Label Studio is not running, so images can't be {doing}. Start everything with <code>./start_all.sh</code>{' '}
-        (or <code>./module2/start_labelstudio.sh</code>), then refresh this page.
+        (or <code>./scripts/start_labelstudio.sh</code>), then refresh this page.
       </span>
     </div>
   )

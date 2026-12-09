@@ -1,5 +1,5 @@
-"""The retraining job (Phase 6). Training takes about an hour, so retrain.py runs as a detached
-background process. Its state lives in module2/retrain_runs/job.json plus a log file, so it survives page
+"""The retraining job (Phase 6). Training takes about an hour, so review/retrain.py runs as a detached
+background process. Its state lives in data/retrain_runs/job.json plus a log file, so it survives page
 refreshes and backend restarts. It is started with sys.executable, so the backend must run from .venv."""
 import json
 import os
@@ -11,9 +11,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from dataset_config import RETRAIN_RUNS_DIR
-
 from backend import settings
+from backend.dataset_config import RETRAIN_RUNS_DIR
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _EPOCH = re.compile(r"^\s*(\d+)/(\d+)\s+[\d.]+G\s", re.M)  # Ultralytics progress line: "  13/30   8.38G ..."
@@ -59,7 +58,7 @@ def start(domain: str, kind: str, epochs: int) -> dict:
     RETRAIN_RUNS_DIR.mkdir(parents=True, exist_ok=True)
     started = datetime.now()
     log = RETRAIN_RUNS_DIR / f"{domain}_{kind}_{started:%Y-%m-%d_%H%M%S}.log"
-    cmd = [sys.executable, "-u", "module2/retrain.py", "--domain", domain, "--epochs", str(epochs)]
+    cmd = [sys.executable, "-u", "-m", "backend.review.retrain", "--domain", domain, "--epochs", str(epochs)]
     if kind == "control":
         cmd.append("--control")
     script = f'{shlex.join(cmd)} > {shlex.quote(str(log))} 2>&1; echo "__EXIT__ $?" >> {shlex.quote(str(log))}'

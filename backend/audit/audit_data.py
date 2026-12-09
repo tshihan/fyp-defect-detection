@@ -1,23 +1,19 @@
-"""Module 3 data layer: gather the pipeline's existing records into flat tables (lists of dicts).
+"""Audit data layer: gather the pipeline's existing records into flat tables (lists of dicts).
 
 Nothing here creates new data. Sources:
-  module1/output_images/<run>/results.json       Module 1 detections (one row per box)
-  module1/output_images/<run>/review_queue.json  Module 2 flagging decision per image
-  module2/corrections/<export>/<domain>/manifest.json   Module 2 reviews (annotator audit trail)
-  module1/models/registry.json                   Phase 6 model versions and retraining runs
+  data/output_images/<run>/results.json       inference detections (one row per box)
+  data/output_images/<run>/review_queue.json  review flagging decision per image
+  data/corrections/<export>/<domain>/manifest.json   reviews (annotator audit trail)
+  data/models/registry.json                   model versions and retraining runs
 
 Standard library only, so it can be imported from either virtualenv.
 """
 import json
-import sys
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "module2"))
-from dataset_config import CORRECTIONS_DIR, DATASETS, REGISTRY_PATH, domain_of  # noqa: E402
+from backend.dataset_config import CORRECTIONS_DIR, DATASETS, OUTPUT_DIR, REGISTRY_PATH, domain_of
 
-OUTPUT_DIR = ROOT / "module1" / "output_images"
 CLASS_TO_DOMAIN = {c: d for d, spec in DATASETS.items() for c in spec["names"]}
 DEFAULT_REVIEW_MODE = "Label Studio review"
 
@@ -161,9 +157,9 @@ def load_audit_trail(corrections_dir=CORRECTIONS_DIR):
 
 
 def load_detection_log(output_dir=OUTPUT_DIR, corrections_dir=CORRECTIONS_DIR):
-    """(runs, detections, images): one row per Module 1 run, per detected box, and per image.
+    """(runs, detections, images): one row per inspection run, per detected box, and per image.
 
-    Older runs (before Module 2) did not record the model; their domain is inferred from the
+    Older runs (before the review step) did not record the model; their domain is inferred from the
     detected class names and their model shown as the v1 file, with model_inferred=True.
     """
     reviewed = {(r["source_run"], r["image"]): r for r in load_audit_trail(corrections_dir)}

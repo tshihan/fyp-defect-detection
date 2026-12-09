@@ -5,10 +5,9 @@ import re
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from audit_data import MATCH_IOU, _queue_items, load_audit_trail, match_boxes, review_boxes
-from dataset_config import CORRECTIONS_DIR
-from export_audit import csv_text
-
+from backend.audit.audit_data import MATCH_IOU, _queue_items, load_audit_trail, match_boxes, review_boxes
+from backend.audit.export_audit import csv_text
+from backend.dataset_config import CORRECTIONS_DIR
 from backend.services import context
 from backend.services.text import and_join
 

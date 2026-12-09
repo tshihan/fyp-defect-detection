@@ -7,10 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from dataset_config import collected_reviews
-from setup_labelstudio_projects import MODULE2_DIR, PROJECTS, REPO_ROOT, load_env
-
-CORRECTIONS_DIR = MODULE2_DIR / "corrections"
+from backend.dataset_config import CORRECTIONS_DIR, ENV_FILE, REPO_ROOT, collected_reviews
+from backend.review.setup_labelstudio_projects import PROJECTS, load_env
 
 
 def class_names(label_config_path):
@@ -63,7 +61,7 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review", i
 
     project = next((p for p in client.projects.list() if p.title == spec["title"]), None)
     if project is None:
-        raise SystemExit(f"Project '{spec['title']}' not found — run module2/setup_labelstudio_projects.py first.")
+        raise SystemExit(f"Project '{spec['title']}' not found — run backend/review/setup_labelstudio_projects.py first.")
 
     reviewers = {u.id: u.email for u in client.users.list()}
     out_dir = out_root / domain
@@ -138,12 +136,12 @@ def main():
                         help="How the reviews were made, recorded in the audit trail "
                              "(e.g. \"simulated (dataset ground-truth labels)\")")
     parser.add_argument("--output", default=None,
-                        help="Output folder (default: module2/corrections/<timestamp>)")
+                        help="Output folder (default: data/corrections/<timestamp>)")
     parser.add_argument("--include-collected", action="store_true",
                         help="Also export reviews an earlier export already saved")
     args = parser.parse_args()
 
-    load_env(MODULE2_DIR / ".env")
+    load_env(ENV_FILE)
     from label_studio_sdk import LabelStudio
     client = LabelStudio(base_url=os.environ["LS_URL"], api_key=os.environ["LS_API_TOKEN"])
 

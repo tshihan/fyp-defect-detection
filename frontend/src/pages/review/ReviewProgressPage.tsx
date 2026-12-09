@@ -168,12 +168,12 @@ export function ReviewProgressPage() {
   return (
     <>
       <PageHeader title="Review progress"
-        subtitle={<>How many flagged images have been reviewed in Label Studio. Collect the submitted corrections to turn them into training data in <code>module2/corrections/</code>.</>} />
+        subtitle={<>How many flagged images have been reviewed in Label Studio. Collect the submitted corrections to turn them into training data in <code>data/corrections/</code>.</>} />
       <LabelStudioNotice doing="collected" />
       <Async query={progress}>
         {() => p && p.online && !p.project_found ? (
           <EmptyState title={`Project “${p.project_title}” not found`}>
-            Create it with <code>.venv-labelstudio/bin/python module2/setup_labelstudio_projects.py</code>.
+            Create it with <code>.venv-labelstudio/bin/python -m backend.review.setup_labelstudio_projects</code>.
           </EmptyState>
         ) : p && p.online ? (
           <div className="space-y-4">
@@ -194,7 +194,7 @@ export function ReviewProgressPage() {
                 <ExternalLink data-icon="inline-start" /> Open Label Studio
               </a>
               {p.reviewed > p.not_collected && (
-                <span className="text-sm text-muted-foreground">{p.reviewed - p.not_collected} reviewed image(s) already collected into <code>module2/corrections/</code>.</span>
+                <span className="text-sm text-muted-foreground">{p.reviewed - p.not_collected} reviewed image(s) already collected into <code>data/corrections/</code>.</span>
               )}
             </div>
             {jobId && <JobProgress jobId={jobId} quiet label="Collecting corrections…" onDone={done} />}

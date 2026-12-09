@@ -4,11 +4,9 @@ from pathlib import Path
 
 from label_studio_sdk import LabelStudio
 
-from dataset_config import DATASETS, input_dir
+from backend.dataset_config import DATASETS, ENV_FILE, REPO_ROOT, input_dir
 
-MODULE2_DIR = Path(__file__).resolve().parent
-REPO_ROOT = MODULE2_DIR.parent
-CONFIG_DIR = MODULE2_DIR / "labelstudio"
+CONFIG_DIR = Path(__file__).resolve().parent / "labelstudio"
 
 # One Label Studio project per model domain; class names must match the YOLO model's names exactly
 PROJECTS = {
@@ -28,9 +26,9 @@ PROJECTS = {
 
 
 def load_env(env_path):
-    """Read KEY=VALUE pairs from module2/.env (created by start_labelstudio.sh)."""
+    """Read KEY=VALUE pairs from data/.env (created by scripts/start_labelstudio.sh)."""
     if not env_path.exists():
-        raise SystemExit(f"{env_path} not found — run module2/start_labelstudio.sh first.")
+        raise SystemExit(f"{env_path} not found — run scripts/start_labelstudio.sh first.")
     for line in env_path.read_text().splitlines():
         if "=" in line and not line.startswith("#"):
             key, value = line.split("=", 1)
@@ -71,15 +69,15 @@ def link_sample_images(client, project, sample_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create the Module 2 Label Studio projects (PCB + steel)")
+    parser = argparse.ArgumentParser(description="Create the Label Studio review projects (PCB + steel)")
     parser.add_argument(
         "--link-samples",
         action="store_true",
-        help="Also import module1/input_images/<domain> as tasks for manual labelling practice",
+        help="Also import data/input_images/<domain> as tasks for manual labelling practice",
     )
     args = parser.parse_args()
 
-    load_env(MODULE2_DIR / ".env")
+    load_env(ENV_FILE)
     client = LabelStudio(base_url=os.environ["LS_URL"], api_key=os.environ["LS_API_TOKEN"])
 
     for domain, spec in PROJECTS.items():

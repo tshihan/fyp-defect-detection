@@ -1,23 +1,33 @@
-"""Shared paths and per-domain settings (PCB / steel) for all three modules.
+"""Shared paths and per-domain settings (PCB / steel) for the whole pipeline: inference, review, audit.
 
-The one place that knows what each domain is called, which classes it has, how its images are
-preprocessed and which model is current. Stdlib-only so it can be imported from either virtualenv.
+The one place that knows where data lives, what each domain is called, which classes it has, how its
+images are preprocessed and which model is current. Stdlib-only so it can be imported from either virtualenv.
 """
 import json
 from pathlib import Path
 
-MODULE2_DIR = Path(__file__).resolve().parent
-REPO_ROOT = MODULE2_DIR.parent
-MODELS_DIR = REPO_ROOT / "module1" / "models"
-INPUT_IMAGES_DIR = REPO_ROOT / "module1" / "input_images"
-CORRECTIONS_DIR = MODULE2_DIR / "corrections"
-POOL_LISTS_DIR = MODULE2_DIR / "production_pool"
-RETRAIN_RUNS_DIR = MODULE2_DIR / "retrain_runs"
+BACKEND_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BACKEND_DIR.parent
+
+# Everything generated or downloaded lives under data/ (git-ignored; see data/.gitignore).
+DATA_DIR = REPO_ROOT / "data"
+MODELS_DIR = DATA_DIR / "models"
+INPUT_IMAGES_DIR = DATA_DIR / "input_images"
+OUTPUT_DIR = DATA_DIR / "output_images"  # one folder per inspection run
+INSPECTION_REPORTS_DIR = DATA_DIR / "inspection_reports"
+CORRECTIONS_DIR = DATA_DIR / "corrections"
+POOL_LISTS_DIR = DATA_DIR / "production_pool"
+RETRAIN_RUNS_DIR = DATA_DIR / "retrain_runs"
+AUDIT_REPORTS_DIR = DATA_DIR / "audit_reports"
+AUDIT_EXPORTS_DIR = DATA_DIR / "audit_exports"
+DATASETS_DIR = DATA_DIR / "datasets"  # Roboflow exports
+LABELSTUDIO_DIR = DATA_DIR / "labelstudio"  # Label Studio's own data directory
+ENV_FILE = DATA_DIR / ".env"  # Label Studio URL, login and API token (created by scripts/start_labelstudio.sh)
 REGISTRY_PATH = MODELS_DIR / "registry.json"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
-# Roboflow exports (downloaded into datasets/, gitignored).
+# Roboflow exports (downloaded into data/datasets/).
 # The production pool is drawn from `pool_split` (option B: valid — the v1 models never trained on it).
 # To switch to option A, set pool_split="train" and retrain a v1 baseline without the pool images.
 #   label     — name shown in the UI          short    — name used in report file names
@@ -28,7 +38,7 @@ DATASETS = {
         "short": "PCB",
         "ls_title": "PCB Defect Review",
         "grayscale": True,
-        "root": REPO_ROOT / "datasets" / "DeepPCB.v1-raw.yolov11",
+        "root": DATASETS_DIR / "DeepPCB.v1-raw.yolov11",
         "names": ["copper", "mousebite", "open", "pin-hole", "short", "spur"],
         "v1_model": "pcb_best.pt",
         "pool_split": "valid",
@@ -39,7 +49,7 @@ DATASETS = {
         "short": "Steel",
         "ls_title": "Steel Defect Review",
         "grayscale": False,
-        "root": REPO_ROOT / "datasets" / "neu-steel-defect-dataset.v1i.yolov11",
+        "root": DATASETS_DIR / "neu-steel-defect-dataset.v1i.yolov11",
         "names": ["crazing", "inclusion", "patches", "pitted_surface", "rolled-in_scale", "scratches"],
         "v1_model": "steel_best.pt",
         "pool_split": "valid",
@@ -67,7 +77,7 @@ def needs_grayscale(model_name):
 
 
 def input_dir(domain):
-    """Default folder of production images for a domain (module1/input_images/<domain>)."""
+    """Default folder of production images for a domain (data/input_images/<domain>)."""
     return INPUT_IMAGES_DIR / domain
 
 
@@ -103,7 +113,7 @@ def split_images(domain, split):
     """Sorted image paths of one dataset split."""
     folder = DATASETS[domain]["root"] / split / "images"
     if not folder.is_dir():
-        raise SystemExit(f"Dataset split not found: {folder}\nDownload the Roboflow dataset into datasets/ first.")
+        raise SystemExit(f"Dataset split not found: {folder}\nDownload the Roboflow dataset into data/datasets/ first.")
     return sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_EXT)
 
 
@@ -112,7 +122,7 @@ def pool_list_path(domain):
 
 
 def pool_input_dir(domain):
-    """Where Module 1 reads the pool images from, like any other batch of production images."""
+    """Where the inference step reads the pool images from, like any other batch of production images."""
     return INPUT_IMAGES_DIR / f"{domain}_pool"
 
 

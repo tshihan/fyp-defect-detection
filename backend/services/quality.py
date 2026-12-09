@@ -1,8 +1,7 @@
 """AI quality, written for QA engineers: which model is in use, three plain answers about the latest
 retrain (compared with the version it replaced), what changed on the line, how well each defect type is
 found, and every version. The raw scores ride along so the page can show them on request."""
-from retrain import MAX_CLASS_AP50_DROP, MIN_CLASS_BOXES, load_registry
-
+from backend.review.retrain import MAX_CLASS_AP50_DROP, MIN_CLASS_BOXES, load_registry
 from backend.services.retrain import box_counts
 from backend.services.text import and_join, day, pretty, signed
 

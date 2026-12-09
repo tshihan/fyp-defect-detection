@@ -1,14 +1,12 @@
 import argparse
 import json
-import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 from fpdf import FPDF
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
-from dataset_config import DATASETS, domain_of  # noqa: E402
+from backend.dataset_config import DATASETS, INPUT_IMAGES_DIR, INSPECTION_REPORTS_DIR, domain_of
 
 
 class _DefectReportPDF(FPDF):
@@ -162,15 +160,15 @@ def generate_report(results, input_dir, output_dir, model_name="YOLOv11"):
 
 def main():
     parser = argparse.ArgumentParser(description="Generate PDF report from batch inference results.")
-    parser.add_argument("--results", default="output_images/results.json", help="Path to results.json")
-    parser.add_argument("--input", default="input_images", help="Folder containing original images")
-    parser.add_argument("--output", default="reports", help="Output folder for PDF")
+    parser.add_argument("--results", required=True, help="Path to a run's results.json")
+    parser.add_argument("--input", default=str(INPUT_IMAGES_DIR), help="Folder containing original images")
+    parser.add_argument("--output", default=str(INSPECTION_REPORTS_DIR), help="Output folder for PDF")
     parser.add_argument("--model", default="YOLOv11", help="Model name shown on report cover")
     args = parser.parse_args()
 
     results_path = Path(args.results)
     if not results_path.exists():
-        print(f"Error: {results_path} not found. Run predict_batch_images.py first.")
+        print(f"Error: {results_path} not found. Run backend.inference.predict_batch_images first.")
         return
 
     with open(results_path) as f:

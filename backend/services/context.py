@@ -5,10 +5,9 @@ restart.
 """
 from pathlib import Path
 
-from dataset_config import DATASETS, IMAGE_EXT, INPUT_IMAGES_DIR, current_model
-from retrain import load_registry  # ultralytics is only imported when training
-
 from backend import settings
+from backend.dataset_config import DATASETS, IMAGE_EXT, INPUT_IMAGES_DIR, current_model
+from backend.review.retrain import load_registry  # ultralytics is only imported when training
 
 DEFAULT_SUGGESTED_CONF = 0.50
 
@@ -29,7 +28,7 @@ def current_version(domain: str) -> dict:
 
 
 def benchmark(domain: str) -> dict | None:
-    """Benchmark stored for the current model file (module1/benchmark_model.py), if any."""
+    """Benchmark stored for the current model file (inference/benchmark_model.py), if any."""
     return current_version(domain).get("benchmark")
 
 
@@ -89,7 +88,7 @@ def count_images(folder: Path) -> int:
 
 
 def input_folders(domain: str) -> list[dict]:
-    """Folders in module1/input_images/ for this product: <domain>, <domain>_pool, <domain>_<anything>."""
+    """Folders in data/input_images/ for this product: <domain>, <domain>_pool, <domain>_<anything>."""
     folders = sorted(
         p for p in INPUT_IMAGES_DIR.iterdir()
         if p.is_dir() and (p.name == domain or p.name.startswith(domain + "_"))
@@ -100,7 +99,7 @@ def input_folders(domain: str) -> list[dict]:
 
 
 def resolve_input_folder(name: str) -> Path:
-    """A folder name relative to module1/input_images/ (e.g. 'steel_pool' or 'uploads/steel_2026-..').
+    """A folder name relative to data/input_images/ (e.g. 'steel_pool' or 'uploads/steel_2026-..').
     Refuses anything that climbs out of it."""
     root = INPUT_IMAGES_DIR.resolve()
     folder = (root / name).resolve()

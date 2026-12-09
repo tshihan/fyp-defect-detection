@@ -5,10 +5,9 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from audit_data import OUTPUT_DIR, load_detection_log
-from export_audit import boxes_json, csv_text
-from select_for_review import DEFAULT_ACCEPT_MIN
-
+from backend.audit.audit_data import OUTPUT_DIR, load_detection_log
+from backend.audit.export_audit import boxes_json, csv_text
+from backend.review.select_for_review import DEFAULT_ACCEPT_MIN
 from backend.services import context
 
 SINGULAR = {"patches": "patch", "scratches": "scratch"}

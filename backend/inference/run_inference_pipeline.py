@@ -2,8 +2,9 @@ import argparse
 import sys
 from pathlib import Path
 
-from predict_batch_images import predict_batch
-from generate_report import generate_report
+from backend.dataset_config import INPUT_IMAGES_DIR, INSPECTION_REPORTS_DIR, OUTPUT_DIR
+from backend.inference.generate_report import generate_report
+from backend.inference.predict_batch_images import predict_batch
 
 
 def main():
@@ -11,10 +12,10 @@ def main():
         description="End-to-end defect detection pipeline: batch inference → PDF report."
     )
     parser.add_argument("--model", required=True, help="Path to best.pt")
-    parser.add_argument("--input", default="input_images", help="Input folder of images")
+    parser.add_argument("--input", default=str(INPUT_IMAGES_DIR), help="Input folder of images")
     parser.add_argument("--conf", type=float, default=0.5, help="Confidence threshold (default: 0.5)")
-    parser.add_argument("--output", default="output_images", help="Folder for annotated images + results.json")
-    parser.add_argument("--reports", default="reports", help="Folder for PDF report output")
+    parser.add_argument("--output", default=str(OUTPUT_DIR), help="Folder for annotated images + results.json")
+    parser.add_argument("--reports", default=str(INSPECTION_REPORTS_DIR), help="Folder for PDF report output")
     parser.add_argument("--skip-report", action="store_true", help="Skip PDF report generation")
     args = parser.parse_args()
 
