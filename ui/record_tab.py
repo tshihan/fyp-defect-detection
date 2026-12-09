@@ -10,6 +10,15 @@ import streamlit as st
 from PIL import Image, ImageDraw
 
 from audit_data import MATCH_IOU, OUTPUT_DIR, _queue_items, match_boxes, review_boxes
+from backend.services.record import (  # the wording helpers are shared with the FastAPI app
+    _simulated,
+    _why,
+)
+from backend.services.record import export_time as _export_time
+from backend.services.record import local_time as _local
+from backend.services.record import name_of as _name
+from backend.services.record import short as _short
+from backend.services.text import and_join as _join
 from dataset_config import CORRECTIONS_DIR
 from export_audit import csv_text
 
@@ -93,52 +102,6 @@ CSS = f"""<style>
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────────────────────────────
-def _short(filename):
-    """Roboflow file names carry a hash: crazing_116_jpg.rf.<hash>.jpg → crazing_116.jpg."""
-    return re.sub(r"_(jpg|jpeg|png)\.rf\.[0-9a-f]+", "", filename)
-
-
-def _name(reviewer):
-    return str(reviewer).split("@")[0] if reviewer else "unknown"
-
-
-def _export_time(export):
-    try:
-        return datetime.strptime(export, "%Y-%m-%d_%H%M%S")
-    except ValueError:
-        return None
-
-
-def _local(iso):
-    """'2026-11-18T15:22:57Z' → '18 Nov 2026, 23:22 (GMT+8)' in this computer's time zone."""
-    try:
-        t = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
-    except ValueError:
-        return str(iso)
-    if t.tzinfo is None:
-        t = t.replace(tzinfo=timezone.utc)
-    t = t.astimezone()
-    off = t.utcoffset().total_seconds() / 3600
-    zone = f"GMT{'+' if off >= 0 else '−'}{abs(off):g}"
-    return t.strftime("%-d %b %Y, %H:%M") + f" ({zone})"
-
-
-def _why(reasons):
-    reasons = str(reasons or "")
-    for r in ("low_confidence", "manual", "spot_check"):
-        if r in reasons:
-            return r
-    return None
-
-
-def _join(items):
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
-def _simulated(rows):
-    return [r for r in rows if not str(r["review_mode"]).startswith("Label Studio")]
-
-
 # ── Batch picker ─────────────────────────────────────────────────────────────────────────────────────
 def _pick(ctx, batches):
     key, older_key = f"rr_batch_{ctx.domain}", f"rr_older_{ctx.domain}"

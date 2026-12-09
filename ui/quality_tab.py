@@ -6,9 +6,15 @@ from datetime import datetime
 
 import streamlit as st
 
-from retrain import MAX_CLASS_AP50_DROP, MIN_CLASS_BOXES, load_registry, test_box_counts
+from backend.services import quality as _q  # the answers' logic is shared with the FastAPI app
+from backend.services.quality import SAME
+from backend.services.retrain import box_counts as _box_counts
+from backend.services.text import and_join as _and_join  # noqa: F401
+from backend.services.text import day as _date
+from backend.services.text import pretty as _pretty
+from backend.services.text import signed as _signed
+from retrain import MAX_CLASS_AP50_DROP, MIN_CLASS_BOXES, load_registry
 
-SAME = 0.01  # overall-score differences smaller than this can happen by chance on the test split
 RED = "#b3261e"
 
 CSS = """<style>
@@ -81,27 +87,6 @@ _RATINGS = [(0.85, ("Good", "rgba(33,195,84,.12)", "#127a32", "#3f9a5b")),
 _ORDER = {"Weak": 0, "Fair": 1, "Good": 2}
 
 
-@st.cache_data(show_spinner=False)
-def _box_counts(domain):
-    return test_box_counts(domain)
-
-
-def _pretty(cls):
-    return cls.replace("_", " ").capitalize()
-
-
-def _and_join(items):
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
-def _date(iso):
-    return datetime.fromisoformat(iso).strftime("%-d %b %Y")
-
-
-def _signed(x, digits=3):
-    return f"{'+' if x >= 0 else '−'}{abs(x):.{digits}f}"
-
-
 def _ver(entry, file):
     return next((v for v in entry["versions"] if v["file"] == file), None)
 
@@ -110,67 +95,21 @@ def _rating(ap):
     return next(r for floor, r in _RATINGS if ap >= floor)
 
 
-# ── The three answers ───────────────────────────────────────────────────────────────────────────────
+# ── The three answers (computed in backend/services/quality.py; the card wants a tuple) ─────────────
+def _tuple(a):
+    return a["color"], None, a["answer"], a["why"], a["raw"]
+
+
 def _overall(base, new, old_label, new_label):
-    d = new["mAP50_95"] - base["mAP50_95"]
-    raw = f"mAP50-95 {base['mAP50_95']:.3f} → {new['mAP50_95']:.3f} ({_signed(d)})"
-    if d > SAME:
-        return "green", "check_circle", "Yes", f"Its overall score is clearly higher than {old_label}'s.", raw
-    if d < -SAME:
-        return "red", "cancel", "Worse", f"Its overall score is clearly lower than {old_label}'s.", raw
-    side = "higher" if d > 0 else "lower" if d < 0 else "the same"
-    return ("gray", "remove", "About the same",
-            f"Its overall score is only slightly {side}, small enough to be chance." if d else
-            "Its overall score is the same.", raw)
-
-
-def _control_for(entry, run):
-    """The comparison run recorded for this retrain, counted only if it trained the same way."""
-    ctrl = next((r for r in entry["runs"] if r["run"] == run.get("compared_control_run")), None)
-    if ctrl and ctrl["base_model"] == run["base_model"] and \
-            ctrl["hyperparameters"]["epochs"] == run["hyperparameters"]["epochs"]:
-        return ctrl
-    return None
+    return _tuple(_q.overall_answer("", base, new, old_label))
 
 
 def _corrections(entry, run):
-    ctrl = _control_for(entry, run)
-    if not ctrl:
-        return ("gray", "remove", "Not tested",
-                "There is no comparison run with the same starting model and epochs, so the effect of the "
-                "corrections can't be separated from extra training. Start one on Review & Retrain → Retrain.",
-                "no matching comparison run")
-    c, n = ctrl["test_metrics_new"]["mAP50_95"], run["test_metrics_new"]["mAP50_95"]
-    d = n - c
-    raw = f"vs comparison run {c:.3f} → {n:.3f} ({_signed(d)})"
-    if d > SAME:
-        return ("green", "check_circle", "Yes",
-                "It scored clearly higher than training the same way without corrections.", raw)
-    if d < -SAME:
-        return ("red", "cancel", "No",
-                "Training the same way without corrections scored clearly higher.", raw)
-    return ("orange", "help", "Not shown yet",
-            f"Training the same way without corrections scored a little {'higher' if d < 0 else 'lower'}. "
-            "More corrections are needed to see their effect.", raw)
-
-
-def _class_drops(base, new, counts):
-    judged = [k for k in new["per_class_AP50"] if counts.get(k, 0) >= MIN_CLASS_BOXES]
-    drops = {k: new["per_class_AP50"][k] - base["per_class_AP50"][k] for k in judged}
-    return judged, drops
+    return _tuple(_q.corrections_answer("", entry, run))
 
 
 def _worse_types(run, base, new, counts):
-    judged, drops = _class_drops(base, new, counts)
-    check = next((c for c in run.get("promotion_checks", []) if "class AP50" in c["check"]), None)
-    worst = min(drops, key=drops.get) if drops else None
-    raw = (f"max judged AP50 drop {_signed(drops[worst])} ({_pretty(worst).lower()}), "
-           f"limit −{MAX_CLASS_AP50_DROP:.2f}" if worst else "no defect type has enough test examples")
-    if check and not check["passed"]:
-        bad = [_pretty(k) for k in judged if drops[k] < -MAX_CLASS_AP50_DROP] or ["At least one type"]
-        return "red", "cancel", "Yes", f"{_and_join(bad)} got noticeably worse.", raw
-    return ("green", "check_circle", "No",
-            f"None of the {len(judged)} types with enough test examples dropped noticeably.", raw)
+    return _tuple(_q.worse_types_answer("", run, base, new, counts))
 
 
 def _icon(color):

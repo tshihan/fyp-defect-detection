@@ -10,6 +10,13 @@ from pathlib import Path
 import streamlit as st
 
 from audit_data import OUTPUT_DIR
+from backend.services.history import (  # status wording and summaries are shared with the FastAPI app
+    count_phrase as _count_phrase,
+)
+from backend.services.history import reasons_of as _reasons
+from backend.services.history import status_of as _status
+from backend.services.history import why as _why
+from backend.services import history as _h
 from export_audit import boxes_json, csv_text
 from select_for_review import DEFAULT_ACCEPT_MIN
 from ui import review_page
@@ -109,37 +116,6 @@ def _queue(run):
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def _reasons(review_status):
-    return review_status.split(": ", 1)[1].split(", ") if review_status.startswith("flagged") else []
-
-
-def _status(img):
-    s = img["review_status"]
-    if s.startswith("flagged"):
-        return {"corrected": "corrected", "accepted as-is": "agreed"}.get(img["review_result"], "waiting")
-    if s == "excluded by user":
-        return "excluded"
-    if not img["detections"]:
-        return "none"
-    return "confident" if s == "auto-accepted" else "unchecked"
-
-
-def _why(reasons):
-    """The main reason an image went to review: unsure, flagged by hand, or a random spot check."""
-    for r in ("low_confidence", "manual", "spot_check"):
-        if r in reasons:
-            return r
-    return None
-
-
-def _count_phrase(classes):
-    parts = []
-    for cls, n in Counter(classes).most_common():
-        name = SINGULAR.get(cls, cls).replace("_", " ")
-        parts.append(f"{n} {name if n == 1 else PLURAL.get(name, name + 's')}")
-    return ", ".join(parts) or "No defects found"
-
-
 def _date(run_time):
     try:
         return datetime.fromisoformat(run_time)
@@ -200,32 +176,19 @@ def _pick(ctx, runs, images):
     return next(r for r in runs if r["run"] == st.session_state[key])
 
 
-# ── Summary, bar and technical details ───────────────────────────────────────────────────────────────
 def _summary(run, imgs, queue):
-    folder = f" from {run['input_folder']}" if run["input_folder"] != "unknown" else ""
-    found = sum(1 for i in imgs if i["detections"])
-    text = f"The AI checked {len(imgs)} images{folder} and found defects in {found}."
-    if queue is None:
-        return text
-    sent = [i for i in imgs if i["review_status"].startswith("flagged")]
-    if not sent:
-        return text + " It was confident about every image, so none went to a person."
-    why = Counter(_why(_reasons(i["review_status"])) for i in sent)
-    if why["spot_check"] or why["manual"]:
-        parts = [f"{why['low_confidence']} it was unsure about"] if why["low_confidence"] else []
-        if why["spot_check"]:
-            parts.append(f"{why['spot_check']} random spot check{'s' if why['spot_check'] != 1 else ''}")
-        if why["manual"]:
-            parts.append(f"{why['manual']} flagged by hand")
-        text += f" It sent {len(sent)} to a person: " + (", ".join(parts[:-1]) + " and " + parts[-1]
-                                                         if len(parts) > 1 else parts[0]) + "."
-    else:
-        text += f" It was unsure about {len(sent)} and sent them to a person."
-    waiting = sum(1 for i in sent if _status(i) == "waiting")
-    return text + (f" {waiting} {'are' if waiting != 1 else 'is'} still waiting." if waiting else
-                   " All of them have been reviewed.")
+    return _h._summary(run, imgs, queue)
 
 
+def _rule(queue):
+    return _h._rule(queue)
+
+
+def _reason_line(img, status, accept, boxes):
+    return _h._reason_line(img, status, accept, boxes)
+
+
+# ── Summary, bar and technical details ───────────────────────────────────────────────────────────────
 def _bar(counts):
     total = sum(counts.values()) or 1
     keys = [k for k in ORDER if counts.get(k)]
@@ -233,19 +196,6 @@ def _bar(counts):
     legend = "".join(f'<span><i style="background:{STATUS[k][1]}"></i>{LEGEND[k]} <b>{counts[k]}</b></span>'
                      for k in keys)
     return f'<div class="ih-bar">{bar}</div><div class="ih-legend">{legend}</div>'
-
-
-def _rule(queue):
-    t = queue["thresholds"]
-    rule = (f"an image goes to review if any box has confidence between {t['review_min']:.2f} and "
-            f"{t['accept_min']:.2f}")
-    extra = []
-    if t.get("spot_check_rate"):
-        extra.append(f"a random {t['spot_check_rate']:.0%} of the rest go as spot checks")
-    if queue["summary"].get("manual"):
-        extra.append("some were flagged by hand")
-    return "Flagging rule: " + rule + ("; " + " and ".join(extra) if extra else "") + \
-        ". Open an image below for its boxes."
 
 
 def _technical(run, imgs, boxes, queue):
@@ -278,25 +228,6 @@ def _technical(run, imgs, boxes, queue):
 def _annotated(run, filename):
     path = OUTPUT_DIR / run / f"{Path(filename).stem}_detected.jpg"
     return path if path.exists() else None
-
-
-def _reason_line(img, status, accept, boxes):
-    reasons = _reasons(img["review_status"])
-    why = _why(reasons)
-    if why == "low_confidence":
-        low = min(b["confidence"] for b in boxes)
-        return f"Sent for review: low confidence (lowest {low:.4f} < {accept:.2f})"
-    if why == "manual":
-        return "Sent for review: flagged by hand"
-    if why == "spot_check":
-        return "Sent for review: random spot check (the AI was confident)"
-    if status == "confident":
-        return f"Not sent for review: every box was at least {accept:.2f}"
-    if status == "excluded":
-        return "Excluded from review by the user"
-    if status == "none":
-        return "No defects found"
-    return "Not screened for review"
 
 
 def _image_body(run, img, status, boxes, accept):

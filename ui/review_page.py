@@ -7,7 +7,9 @@ from pathlib import Path
 
 import streamlit as st
 
-from retrain import load_registry  # (ultralytics is only imported when training)
+from backend.services.review import short_name as _short_name  # shared with the FastAPI app
+from backend.services.review import sent_status as _service_sent_status
+from retrain import load_registry  # noqa: F401  (ultralytics is only imported when training)
 from select_for_review import (
     DEFAULT_ACCEPT_MIN,
     DEFAULT_REVIEW_MIN,
@@ -40,31 +42,9 @@ def _script_result(result, ok_text, fail_text):
 
 
 def _sent_status(run_dir, domain):
-    """What already happened to this run's review queue: when it was sent, how many corrections came
-    back from it, and which promoted model was trained on them. None if it was never sent."""
-    queue_path = run_dir / "review_queue.json"
-    if not queue_path.exists():
-        return None
-    queue_file = json.loads(queue_path.read_text())
-
-    collected, exports = set(), set()  # images, not rows: collecting twice repeats the same images
-    for manifest_path in CORRECTIONS_DIR.glob(f"*/{domain}/manifest.json"):
-        rows = [r for r in json.loads(manifest_path.read_text()) if r.get("source_run") == run_dir.name]
-        if rows:
-            collected |= {r["filename"] for r in rows}
-            exports.add(manifest_path.parent.parent.name)
-
-    trained_into = next(
-        (run["promoted_as"] for run in load_registry()[domain]["runs"]
-         if run.get("promoted") and exports & set(run.get("data", {}).get("corrections_exports", []))),
-        None,
-    )
-    return {
-        "sent_at": datetime.fromisoformat(queue_file["created_at"]),
-        "queued": queue_file["summary"]["queued"],
-        "collected": len(collected),
-        "trained_into": trained_into,
-    }
+    """Shared status (backend/services/review.py), with the send time as a datetime for display."""
+    status = _service_sent_status(run_dir, domain)
+    return status and {**status, "sent_at": datetime.fromisoformat(status["sent_at"])}
 
 
 def _sent_panel(status, run_dir):
@@ -263,11 +243,6 @@ def _queue_tab(ctx):
 
 
 CORRECTION_PAGE_SIZE = 8
-
-
-def _short_name(filename):
-    """crazing_116_jpg.rf.b2e1….jpg -> crazing_116 (drop the Roboflow export hash)."""
-    return re.sub(r"_(jpg|jpeg|png|bmp)\.rf\.[0-9a-f]+$", "", Path(filename).stem, flags=re.I)
 
 
 @st.cache_data(show_spinner=False)

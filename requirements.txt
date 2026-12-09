@@ -7,3 +7,11 @@ opencv-python>=4.9.0
 Pillow>=10.0.0
 fpdf2>=2.8.0
 numpy>=1.26.0
+
+# ── Web app (FastAPI backend serving the React frontend) ───────────────────────
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.9
+httpx>=0.27.0
+pytest>=8.0.0
+ruff>=0.6.0

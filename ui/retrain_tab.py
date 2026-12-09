@@ -5,15 +5,19 @@ import html
 from datetime import datetime
 import streamlit as st
 
+from backend.services.retrain import box_counts as _box_counts  # the logic below is shared with the FastAPI app
+from backend.services.retrain import plain_checks as _plain_checks
+from backend.services.retrain import readiness as _readiness
+from backend.services.retrain import ver as _ver
+from backend.services.text import duration as _duration
+from backend.services.text import tradeoff as _tradeoff
+from backend.services.text import when as _when
 from retrain import (  # (ultralytics is only imported when training)
-    MAX_CLASS_AP50_DROP,
-    MAX_MAP50_DROP,
     MIN_CLASS_BOXES,
     latest_control,
     load_registry,
     new_corrections,
     plan_dataset,
-    test_box_counts,
 )
 from ui.common import (
     LS_DOMAINS,
@@ -62,97 +66,6 @@ CSS = f"""<style>
     max-width: 720px;
 }}
 </style>"""
-
-
-# ── Small helpers ──────────────────────────────────────────────────────────────
-def _ver(entry, file):
-    v = next((v for v in entry["versions"] if v["file"] == file), None)
-    return f"v{v['version']}" if v else file
-
-
-def _pretty(cls):
-    return cls.replace("_", " ").capitalize()
-
-
-def _and_join(items):
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
-def _when(iso):
-    return datetime.fromisoformat(iso).strftime("%-d %b %Y, %H:%M")
-
-
-def _duration(seconds):
-    m = int(seconds // 60)
-    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min" if m else f"{int(seconds)} s"
-
-
-def _pair(a, b):
-    """'0.721 to 0.720', with a 4th decimal when 3 would hide the change."""
-    nd = 4 if f"{a:.3f}" == f"{b:.3f}" and a != b else 3
-    return f"{a:.{nd}f} to {b:.{nd}f}"
-
-
-def _per100(m):
-    """(defects caught, false alarms) out of 100, from recall and precision."""
-    return round(m["recall"] * 100), round((1 - m["precision"]) * 100)
-
-
-def _tradeoff(base, new, numbers=False):
-    """'catches more defects but raises slightly more false alarms', from the recall/precision change."""
-    (c0, a0), (c1, a1) = _per100(base), _per100(new)
-    caught = ("catches more defects" if c1 > c0 else "catches fewer defects" if c1 < c0
-              else "catches about as many defects")
-    if numbers and c1 != c0:
-        caught += f" ({c0} → {c1} of every 100)"
-    alarms = ("raises fewer false alarms" if a1 < a0 else "raises about as many false alarms" if a1 == a0
-              else "raises a few more false alarms" if a1 - a0 <= 10 else "raises more false alarms")
-    return f"{caught} {'and' if (c1 >= c0) == (a1 <= a0) else 'but'} {alarms}"
-
-
-@st.cache_data(show_spinner=False)
-def _box_counts(domain):
-    return test_box_counts(domain)
-
-
-def _plain_checks(run, box_counts):
-    """The run's three safety checks as (passed, title, detail) in plain language. Pass/fail is
-    the stored result; only the wording is rebuilt from the stored scores."""
-    stored = run.get("promotion_checks", [])
-    if len(stored) != 3:
-        return [(c["passed"], c["check"], c["detail"]) for c in stored]
-    base, new = run["test_metrics_base"], run["test_metrics_new"]
-    (p_overall, p_lenient, p_class) = (c["passed"] for c in stored)
-    o0, o1, l0, l1 = base["mAP50_95"], new["mAP50_95"], base["mAP50"], new["mAP50"]
-
-    checks = [
-        (p_overall, "Overall score did not drop" if p_overall else "Overall score dropped",
-         f"Went from {_pair(o0, o1)}."),
-        (p_lenient,
-         f"Lenient score stayed within {MAX_MAP50_DROP}" if p_lenient
-         else f"Lenient score dropped more than {MAX_MAP50_DROP}",
-         f"Went from {_pair(l0, l1)}" + (f", a drop of {l0 - l1:.4f}." if l1 < l0 else ".")),
-    ]
-
-    b_cls, n_cls = base["per_class_AP50"], new["per_class_AP50"]
-    judged = [c for c, n in box_counts.items() if n >= MIN_CLASS_BOXES]
-    unjudged = [_pretty(c).lower() for c, n in box_counts.items() if n < MIN_CLASS_BOXES]
-    worse = [c for c in judged if n_cls.get(c, 0) < b_cls.get(c, 0) - MAX_CLASS_AP50_DROP]
-    if p_class:
-        detail = f"Checked {len(judged)} types."
-    elif worse:
-        detail = "; ".join(f"{_pretty(c)} dropped from {b_cls.get(c, 0):.3f} to {n_cls.get(c, 0):.3f}"
-                           for c in worse) + f", more than the {MAX_CLASS_AP50_DROP} allowed."
-    else:  # test labels changed since the run: fall back to what was recorded
-        detail = stored[2]["detail"]
-    if unjudged:
-        detail += f" {_and_join(unjudged).capitalize()} {'has' if len(unjudged) == 1 else 'have'} " \
-                  "too few test examples to judge."
-    checks.append((p_class,
-                   "No defect type got noticeably worse" if p_class
-                   else f"{_and_join([_pretty(c) for c in worse]) if worse else 'A defect type'} got noticeably worse",
-                   detail))
-    return checks
 
 
 # Status icon → (white glyph, circle colour); None = empty outlined circle. Drawn by hand because
@@ -205,63 +118,6 @@ def _model_in_use(entry, audit_page):
 
 
 # ── 3. Ready to retrain? / training in progress / last result ─────────────────
-def _readiness(entry, plan, plan_error, rt_new, control, epochs):
-    """(card title, [(icon, title, detail)], next step: 'review' | 'compare' | 'retrain')."""
-    ver = _ver(entry, entry["current"])
-    items = []
-    if plan is None:
-        items.append(("cancel", "The training data can't be prepared", plan_error))
-        title, step = "Not yet: the training data can't be prepared.", "review"
-    elif not plan["pool_size"]:
-        items.append(("cancel", "No production pool yet",
-                      "Create it with `.venv/bin/python module2/make_production_pool.py`."))
-        title, step = "Not yet: there is no production pool to review.", "review"
-    elif not plan["corrections_used"]:
-        items.append(("cancel", "No corrections collected yet",
-                      "Review flagged images in Label Studio, then collect the corrections on the "
-                      "Review progress tab."))
-        title, step = "Not yet: there are no corrections to learn from.", "review"
-    elif not rt_new:
-        n = plan["corrections_used"]
-        items.append(("cancel", f"No new corrections since {ver}",
-                      f"All {n} corrections collected so far are already in {ver}. Retraining on the "
-                      "same data would not change anything."))
-        title, step = "Not yet: review more images first.", "review"
-    else:
-        n = plan["corrections_used"]
-        items.append(("check_circle", f"{rt_new} new correction{'s' * (rt_new != 1)} since {ver}",
-                      f"The retrain learns from all {n} collected so far."))
-        title, step = None, None
-
-    if plan:
-        n_skipped = sum(len(v) for v in plan["corrections_skipped"].values())
-        if n_skipped:
-            items.append(("warning", f"{n_skipped} correction{'s' * (n_skipped != 1)} left out",
-                          "These images are test or validation images. Training on them would make the "
-                          "scores look better than they are."))
-
-    if not control:
-        items.append(("radio_button_unchecked", f"No comparison run for {ver} yet",
-                      "Recommended. Shows whether a future improvement comes from the corrections or "
-                      "just from training longer."))
-    elif control["hyperparameters"]["epochs"] != epochs:
-        items.append(("warning", f"Comparison run used {control['hyperparameters']['epochs']} epochs, not {epochs}",
-                      "Set the same epochs under Advanced, or run a new comparison, so the two runs "
-                      "can be compared fairly."))
-    else:
-        items.append(("check_circle", f"Comparison run done for {ver}",
-                      f"{_when(control['started_at'])}, {epochs} epochs. The retrain will be compared "
-                      "against it."))
-    items.append(("check_circle", "Nothing else is training", "The training machine is free."))
-
-    if step is None:
-        if not control:
-            title, step = "Almost: run a comparison first.", "compare"
-        else:
-            title, step = f"Ready: {rt_new} new correction{'s' * (rt_new != 1)} to learn from.", "retrain"
-    return title, items, step
-
-
 def _ready_card(ctx, entry, plan, plan_error, goto):
     domain, cur = ctx.domain, entry["current"]
     rt_new = new_corrections(plan, entry) if plan else 0

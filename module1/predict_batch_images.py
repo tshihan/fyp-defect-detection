@@ -12,7 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "module2"))
 from dataset_config import IMAGE_EXT as IMAGE_EXTENSIONS, needs_grayscale  # noqa: E402
 
 
-def predict_batch(model_path, input_dir, conf, output_dir):
+def predict_batch(model_path, input_dir, conf, output_dir, progress=None, model=None):
+    """Run the detector over a folder. `progress(done, total, filename)` is called after each image and
+    `model` lets a caller pass an already loaded YOLO model (the web backend caches one)."""
     input_dir = Path(input_dir)
     run_id = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     output_dir = Path(output_dir) / run_id
@@ -27,7 +29,7 @@ def predict_batch(model_path, input_dir, conf, output_dir):
         print(f"No images found in {input_dir}")
         return []
 
-    model = YOLO(model_path)
+    model = model or YOLO(model_path)
     names = model.names
     is_pcb = needs_grayscale(model_path)
 
@@ -36,7 +38,7 @@ def predict_batch(model_path, input_dir, conf, output_dir):
     print("-" * 70)
 
     all_results = []
-    for img_path in image_paths:
+    for done, img_path in enumerate(image_paths, start=1):
         t0 = time.perf_counter()
         img = cv2.imread(str(img_path))
         if is_pcb:
@@ -76,6 +78,8 @@ def predict_batch(model_path, input_dir, conf, output_dir):
         })
 
         print(f"{img_path.name:<35} {len(detections):>7}  {classes_found}  ({elapsed:.2f}s)")
+        if progress:
+            progress(done, len(image_paths), img_path.name)
 
     total_defects = sum(len(r["detections"]) for r in all_results)
     print("-" * 70)
