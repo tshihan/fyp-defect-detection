@@ -1,7 +1,7 @@
 """Products (PCB / Steel), their current model and benchmark, and the input folders.
 
 The registry is read on every call (it is small), so a model promoted by a retrain shows up without a
-restart. The old Streamlit app read it once at import time.
+restart.
 """
 from pathlib import Path
 

@@ -8,3 +8,7 @@ frontend/dist/
 .ruff_cache/
 frontend/test-results/
 frontend/playwright-report/
+
+# Python bytecode
+__pycache__/
+*.pyc

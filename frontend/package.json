@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "gen:api": "bash ../scripts/gen_api.sh",
     "typecheck": "tsc -b",
-    "e2e": "playwright test"
+    "e2e": "pnpm build && playwright test"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -20,12 +20,10 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.89.0",
-    "next-themes": "^0.4.6",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.3",
-    "recharts": "^3.11.3",
     "shadcn": "^4.24.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",

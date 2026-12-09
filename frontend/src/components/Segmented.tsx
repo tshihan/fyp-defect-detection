@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 
-/** A small segmented control (single choice), drawn like the old Streamlit one. */
+/** A small segmented control (single choice), pill style. */
 export function Segmented<T extends string>({ value, onChange, options, className }: {
   value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; className?: string
 }) {

@@ -98,7 +98,7 @@ def test_products_and_registry(domain):
 
 @requires_data
 def test_registry_is_read_per_call(tmp_path, monkeypatch):
-    """A promoted model must show up without a restart (the old Streamlit app cached it at import)."""
+    """A promoted model must show up without a restart (it is not cached at import)."""
     import json
 
     import dataset_config
