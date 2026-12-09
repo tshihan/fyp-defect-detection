@@ -1,0 +1,123 @@
+"""Unit tests for the pure logic in backend/services (no web layer)."""
+import pytest
+
+from backend.services import context, inspect, quality, retrain, text
+from backend.tests.conftest import requires_data
+
+
+# ── text helpers ────────────────────────────────────────────────────────────────
+def test_pair_adds_a_decimal_when_three_would_hide_the_change():
+    assert text.pair(0.7214, 0.7205) == "0.7214 to 0.7205"
+    assert text.pair(0.5, 0.6) == "0.500 to 0.600"
+
+
+def test_duration_and_and_join():
+    assert text.duration(30) == "30 s"
+    assert text.duration(5 * 60) == "5 min"
+    assert text.duration(3725) == "1 h 2 min"
+    assert text.and_join(["a"]) == "a"
+    assert text.and_join(["a", "b", "c"]) == "a, b and c"
+
+
+def test_tradeoff_wording():
+    base = {"recall": 0.67, "precision": 0.70}
+    new = {"recall": 0.76, "precision": 0.64}
+    assert text.tradeoff(base, new) == "catches more defects but raises a few more false alarms"
+    assert "(67 → 76 of every 100)" in text.tradeoff(base, new, numbers=True)
+    assert text.tradeoff(new, base).startswith("catches fewer defects")
+
+
+# ── quality answers ─────────────────────────────────────────────────────────────
+def _metrics(map_):
+    return {"mAP50_95": map_}
+
+
+def test_overall_answer_thresholds():
+    assert quality.overall_answer("q", _metrics(0.30), _metrics(0.35), "v1")["answer"] == "Yes"
+    assert quality.overall_answer("q", _metrics(0.35), _metrics(0.30), "v1")["answer"] == "Worse"
+    same = quality.overall_answer("q", _metrics(0.300), _metrics(0.305), "v1")
+    assert same["answer"] == "About the same" and same["color"] == "gray"
+
+
+def test_rating_bands():
+    assert [quality.rating(x) for x in (0.9, 0.7, 0.2)] == ["Good", "Fair", "Weak"]
+
+
+def test_line_card_direction():
+    caught = quality.line_card("Defects caught", "", 67, 76, "of 100", True, "found", "v1", "")
+    assert caught["tone"] == "good" and "9 more found" in caught["verdict"]
+    alarms = quality.line_card("False alarms", "", 30, 36, "of 100", False, "false alarms", "v1", "")
+    assert alarms["tone"] == "bad"
+    assert quality.line_card("x", "", 5, 5, "u", True, "n", "v1", "")["tone"] == "same"
+
+
+# ── folders and files ───────────────────────────────────────────────────────────
+def test_resolve_input_folder_refuses_escape():
+    for bad in ("..", "../module1", "steel/../../..", "/etc"):
+        with pytest.raises(ValueError):
+            context.resolve_input_folder(bad)
+    assert context.resolve_input_folder("steel").name == "steel"
+
+
+def test_file_url_only_for_served_folders():
+    from backend import settings
+    inside = settings.OUTPUT_DIR / "2026-01-01_000000" / "a b.jpg"
+    assert context.file_url(inside) == "/files/output/2026-01-01_000000/a%20b.jpg"
+    assert context.file_url(settings.ROOT / "README.md") is None
+    assert context.file_url(None) is None
+
+
+def test_save_uploads_rejects_non_images(tmp_path, monkeypatch):
+    from backend import settings
+    monkeypatch.setattr(settings, "UPLOADS_DIR", tmp_path)
+    monkeypatch.setattr(settings, "INPUT_IMAGES_DIR", tmp_path.parent)
+    with pytest.raises(ValueError):
+        inspect.save_uploads("steel", [("notes.txt", b"hi")])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_two_uploads_in_the_same_second_get_separate_folders(tmp_path, monkeypatch):
+    from backend import settings
+    monkeypatch.setattr(settings, "UPLOADS_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "INPUT_IMAGES_DIR", tmp_path)
+    one = inspect.save_uploads("steel", [("a.jpg", b"1")])
+    two = inspect.save_uploads("steel", [("b.jpg", b"2")])
+    assert one != two
+    assert [p.name for p in (tmp_path / one).iterdir()] == ["a.jpg"]
+    assert [p.name for p in (tmp_path / two).iterdir()] == ["b.jpg"]
+
+
+# ── real data ───────────────────────────────────────────────────────────────────
+@requires_data
+@pytest.mark.parametrize("domain", ["pcb", "steel"])
+def test_products_and_registry(domain):
+    p = context.product(domain)
+    assert p["model_file"].endswith(".pt") and 0.05 <= p["suggested_conf"] <= 1.0
+    assert len(p["classes"]) == 6
+
+
+@requires_data
+def test_registry_is_read_per_call(tmp_path, monkeypatch):
+    """A promoted model must show up without a restart (the old Streamlit app cached it at import)."""
+    import json
+
+    import dataset_config
+    from retrain import load_registry
+
+    reg = load_registry()
+    first = reg["steel"]["versions"][0]["file"]
+    reg["steel"]["current"] = first
+    fake = tmp_path / "registry.json"
+    fake.write_text(json.dumps(reg))
+    monkeypatch.setattr(dataset_config, "REGISTRY_PATH", fake)
+    assert context.model_path("steel").name == first
+    reg["steel"]["current"] = reg["steel"]["versions"][-1]["file"]
+    fake.write_text(json.dumps(reg))  # "promote" a newer version
+    assert context.model_path("steel").name == reg["steel"]["versions"][-1]["file"]
+
+
+@requires_data
+def test_readiness_for_steel_says_no_new_corrections():
+    view = retrain.readiness_view("steel")
+    assert view["step"] == "review" and not view["can_retrain"]
+    assert view["corrections_used"] > 0
