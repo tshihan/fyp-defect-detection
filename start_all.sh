@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Start Label Studio and the web app together: one FastAPI process serves the API and the built
-# React frontend on http://localhost:8000. Ctrl+C stops both.
+# Start Label Studio, the API, and Vite with live reload on http://localhost:5173.
+# Use --demo to serve the built frontend from FastAPI on http://localhost:8000.
 #
 # The frontend is built first if it is missing or older than its sources (needs pnpm).
-# For frontend development use two terminals instead:
-#   .venv/bin/uvicorn backend.main:app --reload --port 8000     and     pnpm -C frontend dev   (http://localhost:5173)
+# Ctrl+C stops the services.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UVICORN_BIN="$REPO_ROOT/.venv/bin/uvicorn"   # must be the .venv one: retraining reuses its Python
 DIST_INDEX="$REPO_ROOT/frontend/dist/index.html"
 LS_LOG="$REPO_ROOT/data/labelstudio/labelstudio.log"
+MODE="${1:---dev}"
+if [[ "$MODE" != "--demo" && "$MODE" != "--dev" ]] || [[ $# -gt 1 ]]; then
+  echo "Usage: ./start_all.sh [--dev|--demo]"
+  exit 1
+fi
 
 if [[ ! -x "$UVICORN_BIN" ]]; then
   echo "uvicorn not found in .venv — install the root requirements first:"
@@ -26,7 +30,7 @@ elif [[ -n "$(find "$REPO_ROOT/frontend/src" "$REPO_ROOT/frontend/index.html" "$
                     "$REPO_ROOT/frontend/vite.config.ts" -newer "$DIST_INDEX" -print -quit 2>/dev/null)" ]]; then
   stale=1
 fi
-if [[ "$stale" == 1 ]]; then
+if [[ "$MODE" == "--demo" && "$stale" == 1 ]]; then
   if ! command -v pnpm >/dev/null 2>&1; then
     echo "The frontend needs building but pnpm is not installed (https://pnpm.io/installation)."
     exit 1
@@ -35,7 +39,15 @@ if [[ "$stale" == 1 ]]; then
   (cd "$REPO_ROOT/frontend" && pnpm install --frozen-lockfile >/dev/null && pnpm build >/dev/null)
 fi
 
-for port in 8080 8000; do
+ports=(8080 8000)
+if [[ "$MODE" == "--dev" ]]; then
+  if ! command -v pnpm >/dev/null 2>&1 || [[ ! -x "$REPO_ROOT/frontend/node_modules/.bin/vite" ]]; then
+    echo "Frontend dependencies are missing. Install pnpm and run: pnpm -C frontend install --frozen-lockfile"
+    exit 1
+  fi
+  ports+=(5173)
+fi
+for port in "${ports[@]}"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port $port is already in use — is Label Studio or the web app already running?"
     echo "  Find it with: lsof -nP -iTCP:$port -sTCP:LISTEN"
@@ -45,7 +57,7 @@ done
 
 cleanup() {
   echo -e "\nStopping Label Studio and the web app..."
-  kill "${LS_PID:-}" "${API_PID:-}" 2>/dev/null || true
+  kill "${LS_PID:-}" "${API_PID:-}" "${VITE_PID:-}" 2>/dev/null || true
   wait 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
@@ -71,7 +83,11 @@ done
 
 # ── Web app (API + built frontend) ────────────────────────────────────────────
 cd "$REPO_ROOT"
-"$UVICORN_BIN" backend.main:app --port 8000 --log-level warning &
+uvicorn_args=(backend.main:app --port 8000 --log-level warning)
+if [[ "$MODE" == "--dev" ]]; then
+  uvicorn_args+=(--reload --reload-dir backend)
+fi
+"$UVICORN_BIN" "${uvicorn_args[@]}" &
 API_PID=$!
 
 echo -n "Starting the web app"
@@ -88,8 +104,13 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-echo
-echo "  Web app       → http://localhost:8000"
+if [[ "$MODE" == "--dev" ]]; then
+  (cd "$REPO_ROOT/frontend" && exec pnpm exec vite --strictPort) &
+  VITE_PID=$!
+  echo "  Development app → http://localhost:5173 (frontend and backend auto-reload)"
+else
+  echo "  Web app       → http://localhost:8000"
+fi
 echo "  Label Studio  → http://localhost:8080   (login in data/.env)"
 echo "  Label Studio log: $LS_LOG"
 echo "  Press Ctrl+C to stop both."

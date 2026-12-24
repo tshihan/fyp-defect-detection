@@ -174,7 +174,6 @@ class BatchDetail(Api):
     time: str | None = None
     images: int
     summary: str
-    notice: str | None = None
     agreed: int
     corrected: int
     reasons: list[ReasonTile]

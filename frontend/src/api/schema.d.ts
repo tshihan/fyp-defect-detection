@@ -680,8 +680,6 @@ export interface components {
             images: number;
             /** Summary */
             summary: string;
-            /** Notice */
-            notice?: string | null;
             /** Agreed */
             agreed: number;
             /** Corrected */

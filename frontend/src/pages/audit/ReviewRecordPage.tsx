@@ -150,8 +150,6 @@ function BatchView({ b, domain }: { b: S['BatchDetail']; domain: string }) {
         <h1 className="text-3xl leading-tight font-bold tracking-tight">Reviews collected on {b.time ? formatDate(b.time, false) : b.export}</h1>
         <p className="mt-1 max-w-3xl text-foreground/80">{b.summary}</p>
       </div>
-      {b.notice && <p className="max-w-3xl rounded-lg bg-warn/10 p-3 text-sm text-warn">{b.notice}</p>}
-
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">How often reviewers agreed with the AI</h2>
         <StatusBar parts={parts} />
@@ -176,7 +174,7 @@ function BatchView({ b, domain }: { b: S['BatchDetail']; domain: string }) {
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/10 font-bold text-primary">{r.name.slice(0, 1).toUpperCase()}</span>
               <div className="text-sm">
                 <b className="block font-semibold">{r.name}</b>
-                <span className="text-[13px] text-muted-foreground">{r.images} images · corrected {r.corrected}, agreed {r.agreed}{r.simulated ? ' · simulated' : ''}</span>
+                <span className="text-[13px] text-muted-foreground">{r.images} images · corrected {r.corrected}, agreed {r.agreed}</span>
               </div>
             </div>
           ))}

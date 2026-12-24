@@ -21,10 +21,10 @@ Two trained YOLO models are included:
 
 | Model | File | Dataset | Defect Classes |
 |-------|------|---------|----------------|
-| PCB | `module1/models/pcb_best.pt` | PCB defect dataset | missing hole, mouse bite, open circuit, short, spur, spurious copper |
-| Steel Surface | `module1/models/steel_best.pt` | NEU surface defect dataset | crazing, inclusion, patches, pitted surface, rolled-in scale, scratches |
+| PCB | `data/models/pcb_best.pt` | PCB defect dataset | missing hole, mouse bite, open circuit, short, spur, spurious copper |
+| Steel Surface | `data/models/steel_best.pt` | NEU surface defect dataset | crazing, inclusion, patches, pitted surface, rolled-in scale, scratches |
 
-### Scripts (`module1/`)
+### Scripts (`backend/inference/`)
 
 | Script | What it does |
 |--------|-------------|
@@ -34,12 +34,13 @@ Two trained YOLO models are included:
 | `run_inference_pipeline.py` | End-to-end: batch inference → PDF audit report in one command |
 | `generate_report.py` | Generate a PDF report from an existing `results.json` |
 
-### Streamlit UI (`app.py`)
-Three tabs under **Module 1**:
+### Web app (`backend/` + `frontend/`)
+A FastAPI backend and a React frontend, one page per task (left navigation, product / folder / confidence in a top bar and in the URL):
 
-- **Predict Batch Images** — upload custom images or use built-in datasets, view annotated results grid with metrics
-- **Simulate Conveyor** — live frame-by-frame inference with adjustable speed and PASS/FAIL status
-- **Run Inference Pipeline** — full batch inference + PDF report with in-browser download
+- **Inspect** — upload images or pick an input folder, run the detector, see pass / defect per image, open any image with its boxes, build a PDF report. Every run has its own link (`/inspect/runs/<run>`)
+- **Conveyor demo** — images stream through the detector one at a time with adjustable speed
+- **Review queue / Review progress / Retrain** — send doubtful detections to Label Studio, collect the corrections, retrain and compare (Module 2)
+- **AI quality / Inspection history / Human review record / Reports** — model scores, every inspection and human review on record, audit PDF and table exports (Module 3)
 
 ---
 
@@ -73,41 +74,55 @@ uv pip install -r requirements.txt
 pip install -r requirements.txt
 ```
 
-### Run the Streamlit App
+### Run the web app
 
 ```bash
-streamlit run app.py
+./start_all.sh
 ```
 
-Then open [http://localhost:8501](http://localhost:8501) in your browser.
+This starts Label Studio, the API, and the Vite development server at [http://localhost:5173](http://localhost:5173). Frontend edits update automatically, and backend Python changes trigger an API reload. The backend must run from `.venv` (retraining reuses its Python).
+
+**Development** — start all services with live reload:
+
+```bash
+pnpm -C frontend install --frozen-lockfile  # once, or after dependencies change
+./start_all.sh
+```
+
+For a built, single-server demo, run `./start_all.sh --demo` and open [http://localhost:8000](http://localhost:8000). That mode builds the frontend when needed and does not provide frontend hot reload.
+
+**Checks**
+
+```bash
+scripts/check.sh        # ruff, pytest (services + API), generated API types, tsc, oxlint
+pnpm -C frontend e2e    # builds the frontend, then Playwright smoke tests against the real backend and models
+scripts/gen_api.sh      # regenerate frontend/src/api/schema.d.ts after changing the API
+```
 
 ---
 
 ## CLI Usage (Module 1)
 
-All commands below are run from inside `module1/`:
-
-```bash
-cd module1
-```
+Run every command from the repository root, with the main virtual environment (`.venv`). The scripts are
+modules of the `backend` package, so they are started with `python -m`:
 
 ### Single Image Prediction
 ```bash
-python predict_single_image.py --model models/pcb_best.pt --image input_images/pcb/<image>.jpg --conf 0.5
+python -m backend.inference.predict_single_image --model data/models/pcb_best.pt --image data/input_images/pcb/<image>.jpg --conf 0.5
 ```
 
 ### Batch Prediction
 ```bash
 # PCB
-python predict_batch_images.py --model models/pcb_best.pt --input input_images/pcb --conf 0.5
+python -m backend.inference.predict_batch_images --model data/models/pcb_best.pt --input data/input_images/pcb --conf 0.5
 
 # Steel
-python predict_batch_images.py --model models/steel_best.pt --input input_images/steel --conf 0.5
+python -m backend.inference.predict_batch_images --model data/models/steel_best.pt --input data/input_images/steel --conf 0.5
 ```
 
 ### Conveyor Simulation
 ```bash
-python simulate_conveyor.py --model models/pcb_best.pt --input input_images/pcb --conf 0.5 --fps 2
+python -m backend.inference.simulate_conveyor --model data/models/pcb_best.pt --input data/input_images/pcb --conf 0.5 --fps 2
 ```
 
 Window controls: `space` pause/resume · `s` save frame · `q` quit
@@ -115,13 +130,13 @@ Window controls: `space` pause/resume · `s` save frame · `q` quit
 ### Full Inference Pipeline
 ```bash
 # PCB
-python run_inference_pipeline.py --model models/pcb_best.pt --input input_images/pcb --conf 0.5
+python -m backend.inference.run_inference_pipeline --model data/models/pcb_best.pt --input data/input_images/pcb --conf 0.5
 
 # Steel
-python run_inference_pipeline.py --model models/steel_best.pt --input input_images/steel --conf 0.5
+python -m backend.inference.run_inference_pipeline --model data/models/steel_best.pt --input data/input_images/steel --conf 0.5
 ```
 
-Outputs saved to `module1/output_images/<timestamp>/` and `module1/reports/`.
+Outputs are saved to `data/output_images/<timestamp>/` and `data/inspection_reports/`.
 
 ---
 
@@ -129,21 +144,30 @@ Outputs saved to `module1/output_images/<timestamp>/` and `module1/reports/`.
 
 ```
 fyp-defect-detection/
-├── app.py                        # Streamlit UI
-├── requirements.txt              # Project dependencies
-└── module1/
-    ├── models/
-    │   ├── pcb_best.pt
-    │   └── steel_best.pt
-    ├── input_images/
-    │   ├── pcb/                  # Built-in PCB test images
-    │   └── steel/                # Built-in steel test images
-    ├── output_images/            # Annotated output images + results.json
-    ├── reports/                  # Generated PDF reports
-    ├── predict_single_image.py
-    ├── predict_batch_images.py
-    ├── simulate_conveyor.py
-    ├── run_inference_pipeline.py
-    ├── generate_report.py
-    └── COMMANDS.md               # Full CLI reference
+├── backend/                         # Everything Python
+│   ├── main.py, settings.py         # FastAPI app and paths
+│   ├── routers/ schemas/ services/  # The web API; services compute every number and sentence
+│   ├── jobs.py, model_cache.py, retrain_job.py
+│   ├── dataset_config.py            # Per-product settings and data paths, shared by everything
+│   ├── inference/                   # Module 1: predict, conveyor simulation, benchmark, PDF report, COMMANDS.md
+│   ├── review/                      # Module 2: review queue, Label Studio export/import, retrain, production pool
+│   ├── audit/                       # Module 3: audit tables, CSV/JSON export, audit PDF
+│   ├── notebooks/                   # YOLO training notebooks (run on Lightning AI)
+│   └── tests/                       # pytest: services + API
+├── frontend/                        # React + TypeScript (Vite, Tailwind, shadcn/ui), Playwright tests in e2e/
+├── data/                            # Everything generated or downloaded; ignored by git except two small files
+│   ├── models/                      # pcb_best.pt, steel_best.pt, steel_v2.pt, registry.json (tracked)
+│   ├── input_images/                # pcb/ steel/ + the production pools and uploads
+│   ├── output_images/               # One folder per inspection run: annotated images + results.json
+│   ├── inspection_reports/          # Inspection PDFs
+│   ├── corrections/                 # Reviewed images and labels collected from Label Studio
+│   ├── production_pool/             # The fixed pool lists (tracked)
+│   ├── retrain_runs/                # Training runs and the background job log
+│   ├── audit_reports/ audit_exports/
+│   ├── labelstudio/                 # Label Studio's own database and media
+│   ├── datasets/                    # Roboflow training datasets
+│   └── .env                         # Label Studio URL, login, API token (created on first start)
+├── scripts/                         # check.sh, gen_api.sh, start_labelstudio.sh
+├── start_all.sh                     # Label Studio + web app on :8000
+└── requirements.txt                 # Project dependencies
 ```

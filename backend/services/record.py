@@ -94,10 +94,6 @@ def batch_detail(domain: str, export: str) -> dict:
     agreed = sum(r["verdict"] == "agreed" for r in rows)
     summary = (f"{who} checked {len(rows)} images the AI sent for review. They agreed with the AI on {agreed} "
                f"and corrected {len(rows) - agreed}.")
-    notice = (f"{len(simulated)} of these reviews were simulated: the dataset's correct labels were submitted "
-              "through Label Studio instead of a person checking the AI, so they are not human judgements."
-              if simulated else None)
-
     by_reason = defaultdict(list)
     for r in rows:
         by_reason[_why(r["review_reasons"])].append(r)
@@ -125,7 +121,7 @@ def batch_detail(domain: str, export: str) -> dict:
 
     return {
         "export": export, "time": t.isoformat() if t else None, "images": len(rows),
-        "summary": summary, "notice": notice,
+        "summary": summary,
         "agreed": agreed, "corrected": len(rows) - agreed, "reasons": tiles, "reviewers": reviewers,
         "groups": groups, "match_iou": MATCH_IOU,
     }
