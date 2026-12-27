@@ -123,10 +123,17 @@ def send_to_label_studio(domain: str, run_id: str, review_min: float, accept_min
         pending.write_text(json.dumps(queue_file, indent=2))
         if job:
             job.update(0.3, "Sending to Label Studio…")
-        ok, log = labelstudio.run_script("backend.review.export_to_labelstudio", "--queue", str(pending))
+        result_path = Path(pending_dir) / "result.json"
+        ok, log = labelstudio.run_script("backend.review.export_to_labelstudio", "--queue", str(pending),
+                                         "--result", str(result_path))
+        counts = {"sent": 0, "skipped": 0}
         if ok:
+            try:
+                counts = json.loads(result_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                return {"ok": False, "log": f"{log}\nLabel Studio did not report the import counts.", **counts}
             pending.replace(queue_path)
-    return {"ok": ok, "log": log, "sent": len(to_send)}
+    return {"ok": ok, "log": log, **counts}
 
 
 def collect_corrections(domain: str, job=None) -> dict:

@@ -127,6 +127,7 @@ def ensure_images_accessible(client, project_id, tasks, base_url, token):
 def main():
     parser = argparse.ArgumentParser(description="Send a review_queue.json to Label Studio with model pre-annotations.")
     parser.add_argument("--queue", required=True, help="Path to review_queue.json from select_for_review.py")
+    parser.add_argument("--result", type=Path, help="Write the import and duplicate counts as JSON")
     parser.add_argument("--dry-run", action="store_true",
                         help="Write the Label Studio tasks to <queue>_tasks_<domain>.json instead of uploading")
     args = parser.parse_args()
@@ -159,6 +160,7 @@ def main():
     client = LabelStudio(base_url=base_url, api_key=token)
     projects = {p.title: p for p in client.projects.list()}
 
+    sent = duplicates = 0
     for domain, tasks in tasks_by_domain.items():
         title = PROJECTS[domain]["title"]
         if title not in projects:
@@ -168,14 +170,23 @@ def main():
         ensure_images_accessible(client, project.id, tasks, base_url, token)
         already = existing_review_images(client, project.id)
         new_tasks = [t for t in tasks if t["data"]["image"] not in already]
-        if len(new_tasks) < len(tasks):
-            print(f"  [{domain}] {len(tasks) - len(new_tasks)} image(s) already queued for review — skipped")
+        skipped_count = len(tasks) - len(new_tasks)
+        duplicates += skipped_count
+        if skipped_count:
+            print(f"  [{domain}] {skipped_count} image(s) already queued for review — skipped")
 
+        added = 0
         if new_tasks:
-            client.projects.import_tasks(id=project.id, request=new_tasks)
-        n_boxes = sum(len(t["predictions"][0]["result"]) for t in new_tasks)
-        print(f"  [{domain}] imported {len(new_tasks)} task(s), {n_boxes} pre-annotated box(es) → "
-              f"{title} ({os.environ['LS_URL']}/projects/{project.id})")
+            response = client.projects.import_tasks(id=project.id, request=new_tasks)
+            added = response.task_count
+            if added is None:
+                imported = existing_review_images(client, project.id)
+                added = sum(t["data"]["image"] in imported for t in new_tasks)
+        sent += added
+        print(f"  [{domain}] imported {added} task(s) → {title} ({base_url}/projects/{project.id})")
+
+    if args.result:
+        args.result.write_text(json.dumps({"sent": sent, "skipped": duplicates}))
 
 
 if __name__ == "__main__":

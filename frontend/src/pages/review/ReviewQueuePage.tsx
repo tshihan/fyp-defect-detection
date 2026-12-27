@@ -30,7 +30,14 @@ import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 12
 const round2 = (n: number) => Math.round(n * 100) / 100
-type SendOutcome = { ok: boolean; log: string; sent: number }
+type SendOutcome = { ok: boolean; log: string; sent: number; skipped: number }
+
+function sendMessage({ sent, skipped }: SendOutcome) {
+  if (!sent && skipped) return 'Already in Label Studio. No new task added.'
+  if (!sent) return 'No new tasks added.'
+  const added = `${plural(sent, 'new task')} added.`
+  return skipped ? `${added} ${plural(skipped, 'image')} already in Label Studio.` : added
+}
 
 /** Always-send picker: a filter box over the run's file names with tick boxes. */
 function ManualPicker({ all, value, onChange }: { all: string[]; value: string[]; onChange: (v: string[]) => void }) {
@@ -62,7 +69,7 @@ function SentPanel({ sent, onAgain, outcome }: { sent: S['SentStatus']; onAgain:
     <div className="space-y-3 rounded-xl border p-4">
       <h2 className="flex items-center gap-2 font-semibold"><History className="size-4 text-pass" /> Already sent for review</h2>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <StatusChip tone="pass" icon={<Send className="size-3" />}>Sent {sent.queued} images · {formatDate(sent.sent_at)}</StatusChip>
+        <StatusChip tone="pass" icon={<Send className="size-3" />}>Queue: {plural(sent.queued, 'image')} · {formatDate(sent.sent_at)}</StatusChip>
         <span className="text-muted-foreground">→</span>
         {sent.collected
           ? <StatusChip tone="pass">{sent.collected} corrections collected</StatusChip>
@@ -75,10 +82,10 @@ function SentPanel({ sent, onAgain, outcome }: { sent: S['SentStatus']; onAgain:
           ? 'To review newer images, run a new inspection on the Inspect page and pick that run above.'
           : <>Track the review in <AppLink to="/review/progress" className="text-primary underline">Review progress</AppLink>.</>}
       </p>
-      <Hint text="Rebuild the queue for this run and send it to Label Studio a second time. Images already there would be duplicated.">
+      <Hint text="Rebuild the queue and send any images that are new to Label Studio.">
         <Button variant="outline" size="sm" onClick={onAgain}><RotateCcw data-icon="inline-start" /> Send again</Button>
       </Hint>
-      {outcome && <ScriptResult ok={outcome.ok} okText="Sent. Open Label Studio to start reviewing." failText="Sending failed. See the script output below." log={outcome.log} />}
+      {outcome && <ScriptResult ok={outcome.ok} okText={sendMessage(outcome)} failText="Sending failed. See the script output below." log={outcome.log} />}
     </div>
   )
 }
@@ -136,7 +143,7 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
       setOutcome(r)
       if (r.ok) {
         setResend(false)
-        toast.success(`Sent ${plural(r.sent, 'image')} to Label Studio`)
+        toast.success(sendMessage(r))
       }
     }
     for (const k of ['review-runs', 'queue-preview', 'review-progress']) void qc.invalidateQueries({ queryKey: [k] })
@@ -212,7 +219,7 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
             </a>
           </div>
           {jobId && <JobProgress jobId={jobId} quiet label="Sending to Label Studio…" onDone={sendDone} />}
-          {outcome && <ScriptResult ok={outcome.ok} okText="Sent. Open Label Studio to start reviewing." failText="Sending failed. See the script output below." log={outcome.log} />}
+          {outcome && <ScriptResult ok={outcome.ok} okText={sendMessage(outcome)} failText="Sending failed. See the script output below." log={outcome.log} />}
 
           {queue.length > 0 ? (
             <section>
@@ -252,7 +259,7 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
       <ConfirmDialog open={confirm} onOpenChange={setConfirm}
         title={`Send ${plural(toSend.length, 'image')} to Label Studio?`}
         description={sent
-          ? 'This run was already sent. Images already in Label Studio would be duplicated.'
+          ? 'Images already in Label Studio will be skipped.'
           : `They appear in the ${app.product.ls_title} project with the model's boxes pre-drawn, ready for a reviewer.`}
         confirmLabel="Send" onConfirm={doSend} />
     </div>

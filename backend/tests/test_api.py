@@ -2,6 +2,7 @@
 and the retrain process are mocked."""
 import json
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -114,13 +115,19 @@ def test_send_writes_queue_and_calls_the_script(client, steel_run, copy_run, mon
     run_dir = copy_run(steel_run)
     calls = []
     monkeypatch.setattr(labelstudio, "is_online", lambda cfg=None: True)
-    monkeypatch.setattr(labelstudio, "run_script", lambda *a: calls.append(a) or (True, "ok"))
+    def export(*args):
+        calls.append(args)
+        queue = json.loads(Path(args[2]).read_text())
+        Path(args[4]).write_text(json.dumps({"sent": len(queue["queue"]) - 1, "skipped": 1}))
+        return True, "ok"
+
+    monkeypatch.setattr(labelstudio, "run_script", export)
     preview = client.post(f"/api/runs/{steel_run}/review-queue/preview?domain=steel", json=PARAMS).json()
     drop = preview["queue"][0]["filename"]
     job = client.post(f"/api/runs/{steel_run}/review-queue/send?domain=steel",
                       json={**PARAMS, "excluded": [drop]}).json()
     done = wait_job(client, job["job_id"])
-    assert done["status"] == "done" and done["result"] == {"ok": True, "log": "ok", "sent": preview["flagged"] - 1}
+    assert done["status"] == "done" and done["result"] == {"ok": True, "log": "ok", "sent": preview["flagged"] - 2, "skipped": 1}
     queue = json.loads((run_dir / "review_queue.json").read_text())
     assert drop in queue["excluded"] and len(queue["queue"]) == preview["flagged"] - 1
     assert calls and calls[0][0] == "backend.review.export_to_labelstudio"
