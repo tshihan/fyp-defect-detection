@@ -42,7 +42,12 @@ def predict_batch(model_path, input_dir, conf, output_dir, progress=None, model=
     all_results = []
     for done, img_path in enumerate(image_paths, start=1):
         t0 = time.perf_counter()
-        img = cv2.imread(str(img_path))
+        try:
+            img = cv2.imread(str(img_path))
+        except cv2.error:
+            img = None
+        if img is None:
+            raise ValueError(f"Could not read image {img_path.name}. Remove or replace it and try again.")
         if is_pcb:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             img_for_model = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)

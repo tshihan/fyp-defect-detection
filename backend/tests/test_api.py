@@ -302,6 +302,23 @@ def test_upload_keeps_images_and_rejects_other_files(client, tmp_path, monkeypat
         shutil.rmtree(settings.INPUT_IMAGES_DIR / "uploads_test", ignore_errors=True)
 
 
+def test_corrupt_images_are_identified_in_uploads_and_local_folders(client, tmp_path, tmp_output, monkeypatch):
+    monkeypatch.setattr(settings, "UPLOADS_DIR", tmp_path / "uploads")
+    broken = ("broken.jpg", b"not a JPEG", "image/jpeg")
+    response = client.post("/api/uploads", data={"domain": "pcb"}, files={"files": broken})
+    assert response.status_code == 400 and "broken.jpg" in response.json()["detail"]
+    assert not settings.UPLOADS_DIR.exists()
+
+    folder = tmp_path / "pcb"
+    folder.mkdir()
+    (folder / broken[0]).write_bytes(broken[1])
+    monkeypatch.setattr(context, "INPUT_IMAGES_DIR", tmp_path)
+    response = client.post("/api/inspections", json={"domain": "pcb", "folder": "pcb", "conf": 0.4})
+    job = wait_job(client, response.json()["job_id"])
+    assert job["status"] == "failed" and "Could not read image broken.jpg" in job["error"]
+    assert not list(tmp_output.rglob("results.json"))
+
+
 def test_static_files_are_read_only_and_confined(client):
     readme = (__import__("backend.settings", fromlist=["ROOT"]).ROOT / "README.md").read_text()[:60]
     # clients normalise ../ away, so the SPA fallback may answer; what matters is the repo file is never served

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from backend.schemas.common import Config, Folder, FolderImages, LabelStudioStatus
 from backend.schemas.inspect import UploadResult
@@ -39,7 +40,7 @@ async def upload(domain: str = Form(...), files: list[UploadFile] = File(...)):
     context.domain_spec(domain)
     data = [(f.filename or "image", await f.read()) for f in files]
     try:
-        folder = inspect.save_uploads(domain, data)
+        folder = await run_in_threadpool(inspect.save_uploads, domain, data)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
     return {"folder": folder, "images": len(context.folder_images(folder))}

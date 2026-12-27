@@ -76,25 +76,39 @@ def test_save_uploads_rejects_non_images(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_two_uploads_in_the_same_second_get_separate_folders(tmp_path, monkeypatch):
+@pytest.fixture
+def jpg_bytes():
+    from io import BytesIO
+
+    from PIL import Image
+
+    images = []
+    for color in ("red", "green", "blue"):
+        output = BytesIO()
+        Image.new("RGB", (8, 8), color).save(output, format="JPEG")
+        images.append(output.getvalue())
+    return images
+
+
+def test_two_uploads_in_the_same_second_get_separate_folders(tmp_path, monkeypatch, jpg_bytes):
     from backend import settings
     monkeypatch.setattr(settings, "UPLOADS_DIR", tmp_path / "uploads")
     monkeypatch.setattr(settings, "INPUT_IMAGES_DIR", tmp_path)
-    one = inspect.save_uploads("steel", [("a.jpg", b"1")])
-    two = inspect.save_uploads("steel", [("b.jpg", b"2")])
+    one = inspect.save_uploads("steel", [("a.jpg", jpg_bytes[0])])
+    two = inspect.save_uploads("steel", [("b.jpg", jpg_bytes[1])])
     assert one != two
     assert [p.name for p in (tmp_path / one).iterdir()] == ["a.jpg"]
     assert [p.name for p in (tmp_path / two).iterdir()] == ["b.jpg"]
 
 
-def test_uploads_keep_distinct_files_with_the_same_name(tmp_path, monkeypatch):
+def test_uploads_keep_distinct_files_with_the_same_name(tmp_path, monkeypatch, jpg_bytes):
     from backend import settings
 
     monkeypatch.setattr(settings, "UPLOADS_DIR", tmp_path / "uploads")
     monkeypatch.setattr(settings, "INPUT_IMAGES_DIR", tmp_path)
-    folder = inspect.save_uploads("steel", [("part.jpg", b"a"), ("part.jpg", b"b"), ("PART.JPG", b"c")])
+    folder = inspect.save_uploads("steel", [("part.jpg", jpg_bytes[0]), ("part.jpg", jpg_bytes[1]), ("PART.JPG", jpg_bytes[2])])
     files = {p.name: p.read_bytes() for p in (tmp_path / folder).iterdir()}
-    assert files == {"part.jpg": b"a", "part_2.jpg": b"b", "PART_3.JPG": b"c"}
+    assert files == {"part.jpg": jpg_bytes[0], "part_2.jpg": jpg_bytes[1], "PART_3.JPG": jpg_bytes[2]}
 
 
 # ── real data ───────────────────────────────────────────────────────────────────

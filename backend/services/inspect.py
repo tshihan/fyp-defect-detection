@@ -17,9 +17,20 @@ REPORT_NAME = "inspection_report.pdf"  # copy kept next to a run's results, so t
 def save_uploads(domain: str, files: list[tuple[str, bytes]]) -> str:
     """Write uploaded images to input_images/uploads/<domain>_<timestamp>/ and return that folder's name
     (relative to input_images/, as the other endpoints expect). Kept so Label Studio can still serve them."""
+    import cv2
+    import numpy as np
+
     images = [(Path(name).name, data) for name, data in files if Path(name).suffix.lower() in IMAGE_EXT]
     if not images:
         raise ValueError("No supported images in the upload (jpg, jpeg, png, bmp, tif, tiff).")
+    for name, data in images:
+        try:
+            decoded = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR) if data else None
+        except cv2.error:
+            decoded = None
+        if decoded is None:
+            raise ValueError(f"Could not read image {name}. Remove or replace it and try again.")
+
     base = f"{domain}_{datetime.now():%Y-%m-%d_%H%M%S}"
     folder, n = settings.UPLOADS_DIR / base, 1
     while True:
