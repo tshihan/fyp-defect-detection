@@ -1,9 +1,9 @@
-import { History, RotateCcw, Send, SlidersHorizontal, TriangleAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { ExternalLink, History, RotateCcw, Send, SlidersHorizontal, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { useLabelStudio, useQueuePreview, useReviewDefaults, useReviewRuns, useSendQueue } from '@/api/hooks'
+import { getReviewProgress, useLabelStudio, useQueuePreview, useReviewDefaults, useReviewRuns, useSendQueue } from '@/api/hooks'
 import type { S } from '@/api/client'
 import { useApp } from '@/app/AppContext'
 import { AppLink } from '@/components/AppLink'
@@ -32,6 +32,18 @@ import { cn } from '@/lib/utils'
 const PAGE_SIZE = 12
 const round2 = (n: number) => Math.round(n * 100) / 100
 type SendOutcome = { ok: boolean; log: string; sent: number; skipped: number }
+type ReviewHandoff = { tab: Window | null }
+
+function reserveReviewTab() {
+  // Opening the tab during the click keeps popup blockers from interrupting the async handoff.
+  const tab = window.open('about:blank', '_blank')
+  if (tab) {
+    tab.opener = null
+    tab.document.title = 'Sending to Label Studio'
+    tab.document.body.textContent = 'Sending your selected images. The first review will open here.'
+  }
+  return tab
+}
 
 function sendMessage({ sent, skipped }: SendOutcome) {
   if (!sent && skipped) return 'Already in Label Studio. No new task added.'
@@ -92,6 +104,13 @@ function SentPanel({ run, sent, onAgain, outcome }: { run: string; sent: S['Sent
 function Queue({ run, option, defaults }: { run: string; option: S['RunOption']; defaults: S['ReviewDefaults'] }) {
   const app = useApp()
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const [search] = useSearchParams()
+  const handoff = useRef<ReviewHandoff | null>(null)
+  useEffect(() => () => {
+    handoff.current?.tab?.close()
+    handoff.current = null
+  }, [])
   const ls = useLabelStudio()
   const [band, setBand] = useState<[number, number]>([defaults.review_min, defaults.accept_min])
   const [spot, setSpot] = useState(Math.round(defaults.spot_check * 100))
@@ -106,48 +125,86 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
   const send = useSendQueue(app.domain)
 
   const valid = band[0] < band[1]
-  const params = useDebounced(
-    useMemo<S['QueueParams']>(() => ({ review_min: band[0], accept_min: band[1], spot_check: spot / 100, seed, manual }), [band, spot, seed, manual]),
+  const selection = useMemo<S['QueueParams']>(
+    () => ({ review_min: band[0], accept_min: band[1], spot_check: spot / 100, seed, manual }), [band, spot, seed, manual],
   )
+  const params = useDebounced(selection)
   const preview = useQueuePreview(app.domain, run, valid ? params : null)
   const p = preview.data
   const queue = p?.queue ?? []
   const toSend = queue.filter((q) => !excluded.has(q.filename))
   const sent = option.sent
   const pager = usePagination(queue, PAGE_SIZE)
+  const sendDisabled = !ls.data?.online || !toSend.length || selection !== params || preview.isFetching || !!jobId || send.isPending
 
   const items: LightboxItem[] = queue.map((q) => ({
     title: q.filename, src: q.annotated_url ?? '', boxes: [],
     caption: `Lowest confidence ${q.min_confidence != null ? q.min_confidence.toFixed(2) : '—'} · ${q.reasons.map((r) => r.replace(/_/g, ' ')).join(', ')}`,
   }))
 
-  async function doSend() {
+  function closeReviewTab() {
+    handoff.current?.tab?.close()
+    handoff.current = null
+  }
+
+  async function doSend(openReview = false) {
+    if (sendDisabled) return
     setConfirm(false)
     setOutcome(null)
+    if (openReview) handoff.current = { tab: reserveReviewTab() }
     try {
       const { job_id } = await send.mutateAsync({
-        run, body: { review_min: band[0], accept_min: band[1], spot_check: spot / 100, seed, manual, excluded: [...excluded] },
+        run, body: { ...selection, excluded: [...excluded] },
       })
       setJobId(job_id)
     } catch (e) {
+      closeReviewTab()
       toast.error('Could not send', { description: e instanceof Error ? e.message : String(e) })
     }
   }
 
-  function sendDone(job: S['Job']) {
-    setJobId(null)
-    if (job.status === 'done') {
-      const r = job.result as SendOutcome
-      setOutcome(r)
-      if (r.ok) {
-        setResend(false)
-        toast.success(sendMessage(r))
+  async function openSentReview(pending: ReviewHandoff) {
+    const { tab } = pending
+    let taskUrl: string | null | undefined
+    if (tab && !tab.closed) {
+      try {
+        taskUrl = (await getReviewProgress(app.domain, run)).next_task_url
+      } catch {
+        // The inspection page can retry the lookup and provide a regular link to the task.
       }
     }
-    for (const k of ['review-runs', 'queue-preview', 'review-progress']) void qc.invalidateQueries({ queryKey: [k] })
+    if (handoff.current !== pending) return
+    handoff.current = null
+    if (tab && !tab.closed && taskUrl) {
+      tab.location.replace(taskUrl)
+    } else {
+      tab?.close()
+      if (!tab || taskUrl === undefined) toast.info('Open Label Studio from the inspection review page.')
+    }
+    setJobId(null)
+    const next = new URLSearchParams(search)
+    next.set('run', run)
+    next.set('product', app.domain)
+    void navigate({ pathname: '/review/progress', search: next.toString() })
   }
 
-  if (sent && !resend) return <SentPanel run={run} sent={sent} onAgain={() => setResend(true)} outcome={outcome} />
+  function sendDone(job: S['Job']) {
+    const result = job.status === 'done' ? job.result as SendOutcome : null
+    setOutcome(result)
+    for (const k of ['review-runs', 'queue-preview', 'review-progress']) void qc.invalidateQueries({ queryKey: [k] })
+    if (result?.ok) {
+      setResend(false)
+      toast.success(sendMessage(result))
+      if (handoff.current) {
+        void openSentReview(handoff.current)
+        return
+      }
+    }
+    closeReviewTab()
+    setJobId(null)
+  }
+
+  if (sent && !resend && !jobId) return <SentPanel run={run} sent={sent} onAgain={() => setResend(true)} outcome={outcome} />
 
   return (
     <div className="space-y-4">
@@ -209,16 +266,19 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
           </div>
 
           {queue.length > 0 && <InspectionAction title={`${plural(toSend.length, 'image')} selected`} actions={
-            <Hint text={ls.data?.online ? '' : 'Label Studio is unavailable.'}>
-              <Button disabled={!ls.data?.online || !toSend.length || preview.isFetching || !!jobId || send.isPending}
-                onClick={() => setConfirm(true)}>
-                <Send data-icon="inline-start" /> Send {plural(toSend.length, 'image')} to Label Studio
-              </Button>
-            </Hint>
+            <>
+              <Button variant="outline" disabled={sendDisabled} onClick={() => setConfirm(true)}>Send only</Button>
+              <Hint text={ls.data?.online ? '' : 'Label Studio is unavailable.'}>
+                <Button disabled={sendDisabled} onClick={() => void doSend(true)}>
+                  <ExternalLink data-icon="inline-start" /> Send &amp; open in Label Studio
+                </Button>
+              </Hint>
+            </>
           }>
-            Check the selected images below. Reviewers will see the AI’s boxes when they open a task.
+            The first review opens in a new tab. Use Send only if someone else will review these images.
           </InspectionAction>}
-          {jobId && <JobProgress jobId={jobId} quiet label="Sending to Label Studio…" onDone={sendDone} />}
+          {jobId && <JobProgress jobId={jobId} quiet pollInBackground label="Sending to Label Studio…"
+            onDone={sendDone} onTrackingError={closeReviewTab} />}
           {outcome && <ScriptResult ok={outcome.ok} okText={sendMessage(outcome)} failText="Sending failed. See the script output below." log={outcome.log} />}
 
           {queue.length > 0 ? (
@@ -264,7 +324,7 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
         description={sent
           ? 'Images already in Label Studio will be skipped.'
           : `They appear in the ${app.product.ls_title} project with the model's boxes pre-drawn, ready for a reviewer.`}
-        confirmLabel="Send" onConfirm={doSend} />
+        confirmLabel="Send" onConfirm={() => void doSend()} />
     </div>
   )
 }

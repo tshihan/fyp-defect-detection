@@ -10,14 +10,16 @@ import { ErrorState } from './States'
  * Follows a background job (polling every second) and shows its progress. Calls onDone(job) once when it
  * finishes and shows a toast, so the page can move on (open the run, refresh a list…).
  */
-export function JobProgress({ jobId, label, onDone, quiet }: {
+export function JobProgress({ jobId, label, onDone, quiet, pollInBackground, onTrackingError }: {
   jobId: string
   label?: string
   onDone?: (job: S['Job']) => void
+  pollInBackground?: boolean
+  onTrackingError?: () => void
   /** No toast on success (the page shows its own outcome). */
   quiet?: boolean
 }) {
-  const { data: job, error } = useJob(jobId)
+  const { data: job, error } = useJob(jobId, pollInBackground)
   const fired = useRef<string | null>(null)
 
   useEffect(() => {
@@ -32,6 +34,10 @@ export function JobProgress({ jobId, label, onDone, quiet }: {
       onDone?.(job)
     }
   }, [job, onDone, quiet])
+
+  useEffect(() => {
+    if (error) onTrackingError?.()
+  }, [error, onTrackingError])
 
   if (error) return <ErrorState error={error} title="Lost track of the job" />
   if (job?.status === 'failed') return <ErrorState error={job.error} title={`${job.title} failed`} />

@@ -115,7 +115,8 @@ test('review queue: moving the doubtful range changes the preview', async ({ pag
   await expect(page.getByTestId('band-value')).toContainText('0.25 – 0.35')
   await expect(flagged).not.toHaveText(before!)
   // Nothing is sent from a test: only open and cancel the confirmation
-  await page.getByRole('button', { name: /^Send \d+ images? to Label Studio/ }).click()
+  await expect(page.getByRole('button', { name: 'Send & open in Label Studio' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Send only', exact: true }).click()
   await expect(page.getByRole('alertdialog')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
 })

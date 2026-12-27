@@ -36,6 +36,12 @@ Make the FYP's inspection → manual correction → retraining workflow easy to 
 - `bash scripts/check.sh` passed against the copied baseline fixtures (42 backend tests plus lint and type checks). Two pre-existing fixture-sensitive tests failed against the live workspace's newest one-image steel run and passed on the baseline records. The workspace data was kept intact.
 - Evidence and the browser verification script are in `/private/tmp/fyp-inbox.FTRBWj` on this machine.
 
+## One-click Label Studio handoff
+
+- From the inspection queue, Send & open in Label Studio sends the selected images and opens the first pending task for that inspection in a new tab. The FYP tab moves directly to that inspection's review page.
+- Send only keeps the existing confirmation and stays in the queue. If a popup is blocked, the inspection review page still offers the exact Label Studio task link. If sending fails, the waiting tab closes and the queue displays the error.
+- Verified in isolated Chromium and WebKit against real Label Studio, including both send actions, an injected job failure, and a blocked popup. Frontend type checks, lint, and production build passed. Evidence: `/private/tmp/fyp-inbox.FTRBWj/one-click.log` and `/private/tmp/fyp-inbox.FTRBWj/one-click-webkit.log`.
+
 ## Resume here
 
 1. Read this handoff and check the current branch, status, and recent commits.
