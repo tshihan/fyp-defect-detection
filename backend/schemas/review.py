@@ -12,6 +12,7 @@ class SentStatus(Api):
 
 class RunOption(Api):
     run: str
+    run_time: str | None = None
     input_folder: str
     images: int
     conf_threshold: float | None = None
@@ -68,6 +69,8 @@ class ReviewProgress(Api):
     remaining: int
     not_collected: int
     already_collected: int
+    project_url: str | None = None
+    next_task_url: str | None = None
 
 
 class CorrectionItem(Api):

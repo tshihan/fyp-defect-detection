@@ -7,7 +7,7 @@ from pathlib import Path
 from unicodedata import normalize
 
 from backend import model_cache, settings
-from backend.dataset_config import DATASETS, IMAGE_EXT, domain_of, inspection_run_time, needs_grayscale
+from backend.dataset_config import DATASETS, IMAGE_EXT, domain_of, needs_grayscale, parse_data_timestamp
 from backend.services import context
 
 REPORT_NAME = "inspection_report.pdf"  # copy kept next to a run's results, so the run page can link it
@@ -164,7 +164,7 @@ def run_summary(run_dir: Path, results: list[dict]) -> dict:
     first = results[0]
     defects = sum(bool(r["detections"]) for r in results)
     image_path = first.get("image_path")
-    run_time = inspection_run_time(run_dir.name)
+    run_time = parse_data_timestamp(run_dir.name)
     return {
         "run": run_dir.name,
         "run_time": run_time.isoformat() if run_time else None,

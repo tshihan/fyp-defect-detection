@@ -16,16 +16,22 @@ Make the FYP's inspection → manual correction → retraining workflow easy to 
 
 ## Current checkpoint
 
-- Branch: `codex/qa-workflow-ux`. Application baseline: `bdf40e6` on `main`.
-- This checkpoint records scope and the next step. UX research, implementation, and verification are pending.
+- Branch: `codex/qa-workflow-ux`. Application baseline: `bdf40e6` on `main`. The first redesign pass is implemented on the UX branch.
+- The QA workflow is visible as Inspect → Choose images → Review & collect. Inspect has explicit source choices and optional settings. The results page points to the next step, including an optional spot check when no detections are flagged. Review progress is scoped to the inspection when reached from its results or queue.
+- The handoff shows the next pending Label Studio task, saves corrections only for the selected inspection, and keeps a product-wide review view. Retrain stays under Model tools. The navigation works on narrow screens.
+- Checks passed: 42 backend tests, Ruff, generated API types, TypeScript, and frontend lint. Isolated Chromium verification used real inference and Label Studio. It checked a no-detection run, an exact task link, saving two dataset annotations, collecting one inspection while leaving the other ready to collect, the inspection PDF, and access to Retrain from the mobile menu.
+- The browser verification script and screenshots are in `/private/tmp/fyp-ux.fVpNAg` on this machine. The focused browser check passed. The full Playwright suite was outside this check, and the previously discussed initial-load console warning was intentionally left alone.
 - The working tree already contained unrelated documentation edits and untracked files when this branch was created. Keep them out of UX commits.
 - The user accesses the dev frontend at `http://localhost:5173`. It proxies API requests to FastAPI at port 8000. Label Studio uses port 8080.
-- The final checks at the baseline passed 41 backend tests, Ruff, generated API types, TypeScript, and frontend lint.
 
 ## Resume here
 
-1. Read this handoff and check the current branch, status, and recent commits before changing files.
-2. Walk through the current inspection and Label Studio handoff using source code and the running app. Review focused UX references and map the primary QA journey, including the state before and after collection.
-3. Build a simple flow that makes the next action clear at each step. Treat an inspection with nothing to review, unfinished Label Studio reviews, and ready-to-collect corrections as distinct user states.
-4. Verify the flow in a browser using an isolated database and test records. Test the Label Studio handoff, review progress, collection, the inspection report, and access to the separate Retrain page.
-5. Update this handoff at each checkpoint with completed changes, how they were verified, any blockers, and the next runnable step.
+1. Read this handoff and check the current branch, status, and recent commits.
+2. Review the redesigned workflow with the user. Start on Inspect, open one inspection, follow the review queue, and check whether the button to open the Label Studio task is obvious. Use an isolated copy for any review writes or training.
+3. Refine based on the user's feedback. Keep annotation in Label Studio and retraining on its own page.
+4. Run `bash scripts/check.sh` and verify the affected journey in a browser after changes. Update the handoff with the next checkpoint.
+
+## Design references
+
+- [GOV.UK task list](https://design-system.service.gov.uk/components/task-list/) for short status labels that help people resume work.
+- [Mobbin web workflows](https://mobbin.com/explore/web/flows/ux-workflow-examples) for examples of action-led steps and handoffs.

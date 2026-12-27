@@ -11,7 +11,7 @@ Standard library only, so it can be imported from either virtualenv.
 import json
 from pathlib import Path
 
-from backend.dataset_config import CORRECTIONS_DIR, DATASETS, OUTPUT_DIR, REGISTRY_PATH, domain_of, inspection_run_time
+from backend.dataset_config import CORRECTIONS_DIR, DATASETS, OUTPUT_DIR, REGISTRY_PATH, domain_of, parse_data_timestamp
 
 CLASS_TO_DOMAIN = {c: d for d, spec in DATASETS.items() for c in spec["names"]}
 DEFAULT_REVIEW_MODE = "Label Studio review"
@@ -29,7 +29,7 @@ def _domain(model, classes):
 
 
 def _run_time(run_name):
-    run_time = inspection_run_time(run_name)
+    run_time = parse_data_timestamp(run_name)
     return run_time.isoformat(sep=" ") if run_time else run_name
 
 

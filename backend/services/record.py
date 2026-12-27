@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from backend.audit.audit_data import MATCH_IOU, _queue_items, load_audit_trail, match_boxes, review_boxes
 from backend.audit.export_audit import csv_text
-from backend.dataset_config import CORRECTIONS_DIR
+from backend.dataset_config import CORRECTIONS_DIR, parse_data_timestamp
 from backend.services import context
 from backend.services.text import and_join
 
@@ -33,10 +33,7 @@ def name_of(reviewer) -> str:
 
 
 def export_time(export: str) -> datetime | None:
-    try:
-        return datetime.strptime(export, "%Y-%m-%d_%H%M%S")
-    except ValueError:
-        return None
+    return parse_data_timestamp(export)
 
 
 def local_time(iso) -> str:

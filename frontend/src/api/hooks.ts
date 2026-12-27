@@ -108,23 +108,24 @@ export function useSendQueue(domain: string) {
   })
 }
 
-export const useReviewProgress = (domain: string) =>
+export const useReviewProgress = (domain: string, run?: string) =>
   useQuery({
-    queryKey: ['review-progress', domain],
-    queryFn: () => unwrap(api.GET('/api/review/{domain}/progress', { params: { path: { domain } } })),
-    refetchInterval: 10000,
+    queryKey: ['review-progress', domain, run],
+    queryFn: () => unwrap(api.GET('/api/review/{domain}/progress', { params: { path: { domain }, query: { run } } })),
+    refetchInterval: (query) => query.state.data?.remaining ? 10000 : 30000,
+    refetchOnWindowFocus: 'always',
   })
 
-export function useCollect(domain: string) {
+export function useCollect(domain: string, run?: string) {
   return useMutation({
-    mutationFn: () => unwrap(api.POST('/api/review/{domain}/collect', { params: { path: { domain } } })),
+    mutationFn: () => unwrap(api.POST('/api/review/{domain}/collect', { params: { path: { domain }, query: { run } } })),
   })
 }
 
-export const useCorrections = (domain: string) =>
+export const useCorrections = (domain: string, run?: string) =>
   useQuery({
-    queryKey: ['corrections', domain],
-    queryFn: () => unwrap(api.GET('/api/review/{domain}/corrections', { params: { path: { domain } } })),
+    queryKey: ['corrections', domain, run],
+    queryFn: () => unwrap(api.GET('/api/review/{domain}/corrections', { params: { path: { domain }, query: { run } } })),
   })
 
 // ── Retrain ─────────────────────────────────────────────────────────────────────

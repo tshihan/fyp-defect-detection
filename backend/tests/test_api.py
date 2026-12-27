@@ -154,6 +154,30 @@ def test_sending_with_everything_unticked_fails_cleanly(client, steel_run, copy_
     assert done["status"] == "failed" and "Nothing to send" in done["error"]
 
 
+def test_review_progress_filters_to_inspection_and_links_to_its_pending_task(client, monkeypatch):
+    monkeypatch.setattr(labelstudio, "is_online", lambda cfg=None: True)
+    monkeypatch.setattr(labelstudio, "config", lambda: {"LS_URL": "http://localhost:8080"})
+    monkeypatch.setattr(labelstudio, "collected_reviews", lambda domain: {})
+
+    def get(cfg, path):
+        if path.startswith("/api/projects/"):
+            return {"results": [{"id": 2, "title": "Steel Defect Review"}]}
+        return {"tasks": [
+            {"id": 9, "data": {"review_reasons": "manual", "source_run": "other"}, "total_annotations": 0,
+             "cancelled_annotations": 0},
+            {"id": 10, "data": {"review_reasons": "manual", "source_run": "selected"}, "total_annotations": 0,
+             "cancelled_annotations": 0},
+            {"id": 11, "data": {"review_reasons": "manual", "source_run": "selected"}, "total_annotations": 1,
+             "cancelled_annotations": 0},
+        ]}
+
+    monkeypatch.setattr(labelstudio, "ls_get", get)
+    scoped = client.get("/api/review/steel/progress?run=selected").json()
+    assert scoped["queued"] == 2 and scoped["remaining"] == 1 and scoped["not_collected"] == 1
+    assert scoped["next_task_url"] == "http://localhost:8080/projects/2/data/?task=10"
+    assert client.get("/api/review/steel/progress").json()["queued"] == 3
+
+
 def test_collect_runs_the_import_script(client, monkeypatch):
     calls = []
     monkeypatch.setattr(labelstudio, "is_online", lambda cfg=None: True)
@@ -161,6 +185,9 @@ def test_collect_runs_the_import_script(client, monkeypatch):
     job = client.post("/api/review/steel/collect").json()
     assert wait_job(client, job["job_id"])["result"]["ok"] is True
     assert calls == [("backend.review.import_corrections", "--domain", "steel")]
+    scoped = client.post("/api/review/steel/collect?run=selected").json()
+    assert wait_job(client, scoped["job_id"])["result"]["ok"] is True
+    assert calls[-1] == ("backend.review.import_corrections", "--domain", "steel", "--run", "selected")
     monkeypatch.setattr(labelstudio, "is_online", lambda cfg=None: False)
     assert client.post("/api/review/steel/collect").status_code == 409
 

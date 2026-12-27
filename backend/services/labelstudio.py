@@ -64,18 +64,17 @@ def _ts(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def review_progress(cfg: dict, project_title: str, domain: str):
-    """(queued, reviewed, skipped, not yet collected) counts for review tasks in a project, or None if
-    it doesn't exist. A reviewed task counts as not yet collected if no corrections export has it, or
-    if it was edited in Label Studio after it was last collected."""
+def review_progress(cfg: dict, project_title: str, domain: str, run: str | None):
+    """Counts and links for the project or a single inspection, if the project exists."""
     projects = ls_get(cfg, "/api/projects/?page_size=100")["results"]
     project = next((p for p in projects if p["title"] == project_title), None)
     if project is None:
         return None
     tasks = ls_get(cfg, f"/api/tasks/?project={project['id']}&page_size=10000")["tasks"]
-    review = [t for t in tasks if "review_reasons" in (t.get("data") or {})]
+    review = [t for t in tasks if "review_reasons" in (t.get("data") or {})
+              and (run is None or t["data"].get("source_run") == run)]
     reviewed = [t for t in review if t["total_annotations"] > 0]
-    skipped = sum(t["total_annotations"] == 0 and t["cancelled_annotations"] > 0 for t in review)
+    pending = [t for t in review if not t["total_annotations"] and not t["cancelled_annotations"]]
 
     collected = collected_reviews(domain)
     # The task list has no annotation timestamps; the task's own updated_at lands a few ms after
@@ -85,10 +84,17 @@ def review_progress(cfg: dict, project_title: str, domain: str):
         or _ts(t["updated_at"]) > max(map(_ts, collected[t["id"]])) + timedelta(seconds=5)
         for t in reviewed
     )
-    return len(review), len(reviewed), skipped, new
+    project_url = f"{cfg['LS_URL'].rstrip('/')}/projects/{project['id']}/data/"
+    return {
+        "queued": len(review), "reviewed": len(reviewed), "remaining": len(pending),
+        "skipped": len(review) - len(reviewed) - len(pending),
+        "not_collected": new, "already_collected": len(reviewed) - new,
+        "project_url": project_url,
+        "next_task_url": f"{project_url}?task={pending[0]['id']}" if pending else None,
+    }
 
 
-def progress(domain: str) -> dict:
+def progress(domain: str, run: str | None = None) -> dict:
     """Review progress for the dashboard: counts, or why there are none."""
     cfg = config()
     title = DATASETS[domain]["ls_title"]
@@ -97,16 +103,13 @@ def progress(domain: str) -> dict:
     if not is_online(cfg):
         return base
     try:
-        result = review_progress(cfg, title, domain)
+        result = review_progress(cfg, title, domain, run)
     except (urllib.error.URLError, OSError, KeyError, ValueError):
         return base
     base["online"] = True
     if result is None:
         return base
-    queued, reviewed, skipped, new = result
-    return {**base, "project_found": True, "queued": queued, "reviewed": reviewed, "skipped": skipped,
-            "remaining": queued - reviewed - skipped, "not_collected": new,
-            "already_collected": max(reviewed - new, 0)}
+    return {**base, **result, "project_found": True}
 
 
 def run_script(module: str, *args: str) -> tuple[bool, str]:

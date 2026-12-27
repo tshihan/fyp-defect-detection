@@ -1350,6 +1350,10 @@ export interface components {
             not_collected: number;
             /** Already Collected */
             already_collected: number;
+            /** Project Url */
+            project_url?: string | null;
+            /** Next Task Url */
+            next_task_url?: string | null;
         };
         /** Reviewer */
         Reviewer: {
@@ -1418,6 +1422,8 @@ export interface components {
         RunOption: {
             /** Run */
             run: string;
+            /** Run Time */
+            run_time?: string | null;
             /** Input Folder */
             input_folder: string;
             /** Images */
@@ -2064,7 +2070,9 @@ export interface operations {
     };
     progress_api_review__domain__progress_get: {
         parameters: {
-            query?: never;
+            query?: {
+                run?: string | null;
+            };
             header?: never;
             path: {
                 domain: string;
@@ -2095,7 +2103,9 @@ export interface operations {
     };
     collect_api_review__domain__collect_post: {
         parameters: {
-            query?: never;
+            query?: {
+                run?: string | null;
+            };
             header?: never;
             path: {
                 domain: string;
@@ -2126,7 +2136,9 @@ export interface operations {
     };
     corrections_api_review__domain__corrections_get: {
         parameters: {
-            query?: never;
+            query?: {
+                run?: string | null;
+            };
             header?: never;
             path: {
                 domain: string;

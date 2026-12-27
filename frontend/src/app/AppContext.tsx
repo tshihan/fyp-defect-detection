@@ -54,6 +54,7 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
     (domain: string) =>
       update((n) => {
         n.set('product', domain)
+        n.delete('run')
         n.delete('folder') // another product has other folders and its own suggested threshold
         n.delete('conf')
       }),

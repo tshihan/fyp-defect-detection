@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { useBuildReport, useRun } from '@/api/hooks'
 import type { S } from '@/api/client'
 import { AppLink } from '@/components/AppLink'
+import { InspectionAction, InspectionWorkflow } from '@/components/InspectionWorkflow'
 import { JobProgress } from '@/components/JobProgress'
 import { Lightbox, type LightboxItem } from '@/components/Lightbox'
 import { PageHeader } from '@/components/PageHeader'
@@ -66,6 +67,7 @@ function RunView({ run }: { run: S['RunDetail'] }) {
 
   return (
     <>
+      <InspectionWorkflow step="Inspect" />
       <PageHeader
         title={`Inspection ${formatDate(run.run_time) || run.run}`}
         subtitle={<span className="flex flex-wrap items-center gap-1.5">
@@ -103,12 +105,18 @@ function RunView({ run }: { run: S['RunDetail'] }) {
         <StatCard label="Time per image" value={`${run.seconds_per_image.toFixed(2)} s`} />
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <Segmented<'defects' | 'all'> value={show} onChange={setShow} options={[{ value: 'defects', label: `Defects (${defect.length})` }, { value: 'all', label: `All images (${run.images})` }]} />
-        <AppLink to={`/review/queue?run=${run.run}`} className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
-          <Send className="size-3.5" /> Send doubtful images to review
-        </AppLink>
+      <div className="my-5">
+        <InspectionAction title={run.has_review_queue ? 'Continue this review' : run.defect_images ? 'Choose images for review' : 'No detections above the threshold'}
+          actions={<AppLink to={`/review/${run.has_review_queue ? 'progress' : 'queue'}?run=${run.run}&product=${run.domain ?? ''}`}
+            className={buttonVariants({ variant: run.defect_images || run.has_review_queue ? 'default' : 'outline' })}>
+            <Send data-icon="inline-start" /> {run.has_review_queue ? 'View review progress' : run.defect_images ? 'Choose images for review' : 'Choose a spot check'}
+          </AppLink>}>
+          {run.has_review_queue ? 'See what is waiting in Label Studio and collect reviews that are ready.'
+            : run.defect_images ? 'Check which images to send to Label Studio with the AI’s boxes.'
+            : 'You can still send an image to Label Studio to check the result.'}
+        </InspectionAction>
       </div>
+      <Segmented<'defects' | 'all'> value={show} onChange={setShow} options={[{ value: 'defects', label: `Defects (${defect.length})` }, { value: 'all', label: `All images (${run.images})` }]} />
 
       {!shown.length && (
         <div className="mt-4 flex items-center gap-2 rounded-xl border border-pass/30 bg-pass/5 p-4 text-sm text-pass">

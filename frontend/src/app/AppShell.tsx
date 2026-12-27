@@ -1,5 +1,5 @@
 import {
-  Activity, BarChart3, ClipboardCheck, Cpu, FileText, History, Microscope, Play, RefreshCw, SearchCheck, Send,
+  Activity, BarChart3, ClipboardCheck, Cpu, FileText, History, Menu, Microscope, Play, RefreshCw, SearchCheck, Send,
   Truck, type LucideIcon,
 } from 'lucide-react'
 import { Outlet, useLocation } from 'react-router'
@@ -15,20 +15,20 @@ import { AppProvider, useApp } from './AppContext'
 
 type NavItem = { to: string; label: string; icon: LucideIcon }
 const NAV: { group: string; items: NavItem[] }[] = [
-  { group: 'Inspect', items: [
+  { group: 'QA workflow', items: [
     { to: '/inspect', label: 'Inspect', icon: Microscope },
-    { to: '/inspect/conveyor', label: 'Conveyor demo', icon: Truck },
-  ] },
-  { group: 'Review & Retrain', items: [
     { to: '/review/queue', label: 'Review queue', icon: Send },
     { to: '/review/progress', label: 'Review progress', icon: ClipboardCheck },
-    { to: '/review/retrain', label: 'Retrain', icon: RefreshCw },
   ] },
-  { group: 'Audit', items: [
-    { to: '/audit/quality', label: 'AI quality', icon: BarChart3 },
+  { group: 'Records', items: [
     { to: '/audit/history', label: 'Inspection history', icon: History },
     { to: '/audit/reviews', label: 'Human review record', icon: SearchCheck },
     { to: '/audit/reports', label: 'Reports', icon: FileText },
+  ] },
+  { group: 'Model tools', items: [
+    { to: '/audit/quality', label: 'AI quality', icon: BarChart3 },
+    { to: '/review/retrain', label: 'Retrain', icon: RefreshCw },
+    { to: '/inspect/conveyor', label: 'Conveyor demo', icon: Truck },
   ] },
 ]
 
@@ -37,7 +37,7 @@ function LeftNav() {
     <nav aria-label="Main" className="flex h-full flex-col gap-5 border-r bg-sidebar p-3">
       <AppLink to="/inspect" className="flex items-center gap-2 px-2 py-1.5 font-semibold">
         <span className="grid size-7 place-items-center rounded-lg bg-primary text-primary-foreground"><Activity className="size-4" /></span>
-        <span className="leading-tight">Defect Detection<br /><span className="text-xs font-normal text-muted-foreground">HITL pipeline</span></span>
+        <span className="leading-tight">Defect Detection<br /><span className="text-xs font-normal text-muted-foreground">QA workspace</span></span>
       </AppLink>
       {NAV.map((g) => (
         <div key={g.group} className="space-y-0.5">
@@ -59,7 +59,7 @@ function ContextBar() {
   const app = useApp()
   const { pathname } = useLocation()
   const ls = useLabelStudio()
-  const onInspect = pathname.startsWith('/inspect')
+  const onConveyor = pathname === '/inspect/conveyor'
   const { product, conf } = app
   const speed = product.speed
 
@@ -72,7 +72,7 @@ function ContextBar() {
         </NativeSelect>
       </label>
 
-      {onInspect && (
+      {onConveyor && (
         <>
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Input folder</span>
@@ -136,12 +136,17 @@ function RetrainBanner() {
 }
 
 export function AppShell() {
+  const { pathname } = useLocation()
   return (
     <AppProvider fallback={<Loading label="Connecting to the backend…" className="p-8" />}>
       <TooltipProvider delay={200}>
         <div className="grid min-h-screen grid-cols-[15rem_minmax(0,1fr)] max-md:grid-cols-1">
-          <div className="sticky top-0 h-screen max-md:hidden"><LeftNav /></div>
+          <div className="sticky top-0 h-screen overflow-y-auto max-md:hidden"><LeftNav /></div>
           <div className="min-w-0">
+            <details key={pathname} className="border-b bg-sidebar md:hidden">
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-sm font-semibold"><Menu className="size-4" /> Menu</summary>
+              <LeftNav />
+            </details>
             <ContextBar />
             <RetrainBanner />
             <main className="mx-auto max-w-6xl px-5 py-6"><Outlet /></main>

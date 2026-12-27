@@ -60,8 +60,8 @@ DATASETS = {
 POOL_SEED = 42
 
 
-def inspection_run_time(run_id: str) -> datetime | None:
-    """Parse the timestamp shared by legacy run IDs and IDs with a unique suffix."""
+def parse_data_timestamp(run_id: str) -> datetime | None:
+    """Parse the timestamp shared by legacy data folders and folders with a unique suffix."""
     stamp = "_".join(run_id.split("_", 2)[:2])
     try:
         return datetime.strptime(stamp, "%Y-%m-%d_%H%M%S")
