@@ -48,22 +48,23 @@ def send(run: str, domain: str, p: SendRequest):
 
 
 @router.get("/review/{domain}/progress", response_model=ReviewProgress)
-def progress(domain: str):
+def progress(domain: str, run: str | None = None):
     context.domain_spec(domain)
-    return labelstudio.progress(domain)
+    return labelstudio.progress(domain, run)
 
 
 @router.post("/review/{domain}/collect", response_model=JobRef)
-def collect(domain: str):
+def collect(domain: str, run: str | None = None):
     """Download submitted reviews as YOLO corrections (a job). Result: {ok, log}."""
     context.domain_spec(domain)
     if not labelstudio.is_online():
         raise HTTPException(409, "Label Studio is offline. Start it with ./start_all.sh.")
-    job = jobs.submit("review-collect", f"Collect {domain} corrections", lambda j: review.collect_corrections(domain, j))
+    job = jobs.submit("review-collect", f"Collect {domain} corrections",
+                      lambda j: review.collect_corrections(domain, j, run))
     return {"job_id": job.id}
 
 
 @router.get("/review/{domain}/corrections", response_model=Corrections | None)
-def corrections(domain: str):
+def corrections(domain: str, run: str | None = None):
     context.domain_spec(domain)
-    return review.latest_corrections(domain)
+    return review.latest_corrections(domain, run)

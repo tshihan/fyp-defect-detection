@@ -30,9 +30,10 @@ export const useFolderImages = (folder: string | undefined) =>
   })
 
 // ── Jobs ────────────────────────────────────────────────────────────────────────
-export function useJob(jobId: string | null | undefined) {
+export function useJob(jobId: string | null | undefined, pollInBackground = false) {
   return useQuery({
     queryKey: ['job', jobId],
+    refetchIntervalInBackground: pollInBackground,
     enabled: !!jobId,
     queryFn: () => unwrap(api.GET('/api/jobs/{job_id}', { params: { path: { job_id: jobId! } } })),
     refetchInterval: (q) => (q.state.data?.status === 'done' || q.state.data?.status === 'failed' ? false : POLL_FAST),
@@ -108,23 +109,27 @@ export function useSendQueue(domain: string) {
   })
 }
 
-export const useReviewProgress = (domain: string) =>
+export const getReviewProgress = (domain: string, run?: string) =>
+  unwrap(api.GET('/api/review/{domain}/progress', { params: { path: { domain }, query: { run } } }))
+
+export const useReviewProgress = (domain: string, run?: string) =>
   useQuery({
-    queryKey: ['review-progress', domain],
-    queryFn: () => unwrap(api.GET('/api/review/{domain}/progress', { params: { path: { domain } } })),
-    refetchInterval: 10000,
+    queryKey: ['review-progress', domain, run],
+    queryFn: () => getReviewProgress(domain, run),
+    refetchInterval: (query) => query.state.data?.remaining ? 10000 : 30000,
+    refetchOnWindowFocus: 'always',
   })
 
-export function useCollect(domain: string) {
+export function useCollect(domain: string, run?: string) {
   return useMutation({
-    mutationFn: () => unwrap(api.POST('/api/review/{domain}/collect', { params: { path: { domain } } })),
+    mutationFn: () => unwrap(api.POST('/api/review/{domain}/collect', { params: { path: { domain }, query: { run } } })),
   })
 }
 
-export const useCorrections = (domain: string) =>
+export const useCorrections = (domain: string, run?: string) =>
   useQuery({
-    queryKey: ['corrections', domain],
-    queryFn: () => unwrap(api.GET('/api/review/{domain}/corrections', { params: { path: { domain } } })),
+    queryKey: ['corrections', domain, run],
+    queryFn: () => unwrap(api.GET('/api/review/{domain}/corrections', { params: { path: { domain }, query: { run } } })),
   })
 
 // ── Retrain ─────────────────────────────────────────────────────────────────────

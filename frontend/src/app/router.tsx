@@ -15,6 +15,7 @@ export const router = createBrowserRouter([
       { path: 'review', element: <RedirectKeep to="/review/queue" /> },
       { path: 'review/queue', lazy: async () => ({ Component: (await import('@/pages/review/ReviewQueuePage')).ReviewQueuePage }) },
       { path: 'review/progress', lazy: async () => ({ Component: (await import('@/pages/review/ReviewProgressPage')).ReviewProgressPage }) },
+      { path: 'review/project', lazy: async () => ({ Component: (await import('@/pages/review/ReviewProgressPage')).ProjectReviewPage }) },
       { path: 'review/retrain', lazy: async () => ({ Component: (await import('@/pages/review/RetrainPage')).RetrainPage }) },
       { path: 'audit', element: <RedirectKeep to="/audit/quality" /> },
       { path: 'audit/quality', lazy: async () => ({ Component: (await import('@/pages/audit/QualityPage')).QualityPage }) },

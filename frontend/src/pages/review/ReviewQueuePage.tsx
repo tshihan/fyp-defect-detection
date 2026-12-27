@@ -1,14 +1,15 @@
 import { ExternalLink, History, RotateCcw, Send, SlidersHorizontal, TriangleAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { useLabelStudio, useQueuePreview, useReviewDefaults, useReviewRuns, useSendQueue } from '@/api/hooks'
+import { getReviewProgress, useLabelStudio, useQueuePreview, useReviewDefaults, useReviewRuns, useSendQueue } from '@/api/hooks'
 import type { S } from '@/api/client'
 import { useApp } from '@/app/AppContext'
 import { AppLink } from '@/components/AppLink'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { Hint } from '@/components/Hint'
+import { InspectionAction, InspectionWorkflow } from '@/components/InspectionWorkflow'
 import { JobProgress } from '@/components/JobProgress'
 import { LabelStudioNotice } from '@/components/LabelStudioNotice'
 import { Lightbox, type LightboxItem } from '@/components/Lightbox'
@@ -31,6 +32,18 @@ import { cn } from '@/lib/utils'
 const PAGE_SIZE = 12
 const round2 = (n: number) => Math.round(n * 100) / 100
 type SendOutcome = { ok: boolean; log: string; sent: number; skipped: number }
+type ReviewHandoff = { tab: Window | null }
+
+function reserveReviewTab() {
+  // Opening the tab during the click keeps popup blockers from interrupting the async handoff.
+  const tab = window.open('about:blank', '_blank')
+  if (tab) {
+    tab.opener = null
+    tab.document.title = 'Sending to Label Studio'
+    tab.document.body.textContent = 'Sending your selected images. The first review will open here.'
+  }
+  return tab
+}
 
 function sendMessage({ sent, skipped }: SendOutcome) {
   if (!sent && skipped) return 'Already in Label Studio. No new task added.'
@@ -64,10 +77,14 @@ function ManualPicker({ all, value, onChange }: { all: string[]; value: string[]
   )
 }
 
-function SentPanel({ sent, onAgain, outcome }: { sent: S['SentStatus']; onAgain: () => void; outcome: SendOutcome | null }) {
+function SentPanel({ run, sent, onAgain, outcome }: { run: string; sent: S['SentStatus']; onAgain: () => void; outcome: SendOutcome | null }) {
   return (
     <div className="space-y-3 rounded-xl border p-4">
-      <h2 className="flex items-center gap-2 font-semibold"><History className="size-4 text-pass" /> Already sent for review</h2>
+      <InspectionAction title="Continue this inspection"
+        actions={<AppLink to={`/review/progress?run=${run}`} className={buttonVariants()}>Open inspection review</AppLink>}>
+        Open the pending task in Label Studio from there, then return to collect the saved review.
+      </InspectionAction>
+      <h2 className="flex items-center gap-2 font-semibold"><History className="size-4 text-pass" /> Last send</h2>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <StatusChip tone="pass" icon={<Send className="size-3" />}>Queue: {plural(sent.queued, 'image')} · {formatDate(sent.sent_at)}</StatusChip>
         <span className="text-muted-foreground">→</span>
@@ -76,12 +93,6 @@ function SentPanel({ sent, onAgain, outcome }: { sent: S['SentStatus']; onAgain:
           : <StatusChip tone="warn">Corrections not collected yet</StatusChip>}
         {sent.trained_into && <><span className="text-muted-foreground">→</span><StatusChip tone="pass">Used to train {sent.trained_into}</StatusChip></>}
       </div>
-      <p className="text-sm text-muted-foreground">
-        This run's flagged images are already in Label Studio, so there is nothing to send.{' '}
-        {sent.collected
-          ? 'To review newer images, run a new inspection on the Inspect page and pick that run above.'
-          : <>Track the review in <AppLink to="/review/progress" className="text-primary underline">Review progress</AppLink>.</>}
-      </p>
       <Hint text="Rebuild the queue and send any images that are new to Label Studio.">
         <Button variant="outline" size="sm" onClick={onAgain}><RotateCcw data-icon="inline-start" /> Send again</Button>
       </Hint>
@@ -93,6 +104,13 @@ function SentPanel({ sent, onAgain, outcome }: { sent: S['SentStatus']; onAgain:
 function Queue({ run, option, defaults }: { run: string; option: S['RunOption']; defaults: S['ReviewDefaults'] }) {
   const app = useApp()
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const [search] = useSearchParams()
+  const handoff = useRef<ReviewHandoff | null>(null)
+  useEffect(() => () => {
+    handoff.current?.tab?.close()
+    handoff.current = null
+  }, [])
   const ls = useLabelStudio()
   const [band, setBand] = useState<[number, number]>([defaults.review_min, defaults.accept_min])
   const [spot, setSpot] = useState(Math.round(defaults.spot_check * 100))
@@ -107,68 +125,108 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
   const send = useSendQueue(app.domain)
 
   const valid = band[0] < band[1]
-  const params = useDebounced(
-    useMemo<S['QueueParams']>(() => ({ review_min: band[0], accept_min: band[1], spot_check: spot / 100, seed, manual }), [band, spot, seed, manual]),
+  const selection = useMemo<S['QueueParams']>(
+    () => ({ review_min: band[0], accept_min: band[1], spot_check: spot / 100, seed, manual }), [band, spot, seed, manual],
   )
+  const params = useDebounced(selection)
   const preview = useQueuePreview(app.domain, run, valid ? params : null)
   const p = preview.data
   const queue = p?.queue ?? []
   const toSend = queue.filter((q) => !excluded.has(q.filename))
   const sent = option.sent
   const pager = usePagination(queue, PAGE_SIZE)
-  const lsUrl = ls.data?.url ?? 'http://localhost:8080'
+  const sendDisabled = !ls.data?.online || !toSend.length || selection !== params || preview.isFetching || !!jobId || send.isPending
 
   const items: LightboxItem[] = queue.map((q) => ({
     title: q.filename, src: q.annotated_url ?? '', boxes: [],
     caption: `Lowest confidence ${q.min_confidence != null ? q.min_confidence.toFixed(2) : '—'} · ${q.reasons.map((r) => r.replace(/_/g, ' ')).join(', ')}`,
   }))
 
-  async function doSend() {
+  function closeReviewTab() {
+    handoff.current?.tab?.close()
+    handoff.current = null
+  }
+
+  async function doSend(openReview = false) {
+    if (sendDisabled) return
     setConfirm(false)
     setOutcome(null)
+    if (openReview) handoff.current = { tab: reserveReviewTab() }
     try {
       const { job_id } = await send.mutateAsync({
-        run, body: { review_min: band[0], accept_min: band[1], spot_check: spot / 100, seed, manual, excluded: [...excluded] },
+        run, body: { ...selection, excluded: [...excluded] },
       })
       setJobId(job_id)
     } catch (e) {
+      closeReviewTab()
       toast.error('Could not send', { description: e instanceof Error ? e.message : String(e) })
     }
   }
 
-  function sendDone(job: S['Job']) {
-    setJobId(null)
-    if (job.status === 'done') {
-      const r = job.result as SendOutcome
-      setOutcome(r)
-      if (r.ok) {
-        setResend(false)
-        toast.success(sendMessage(r))
+  async function openSentReview(pending: ReviewHandoff) {
+    const { tab } = pending
+    let taskUrl: string | null | undefined
+    if (tab && !tab.closed) {
+      try {
+        taskUrl = (await getReviewProgress(app.domain, run)).next_task_url
+      } catch {
+        // The inspection page can retry the lookup and provide a regular link to the task.
       }
     }
-    for (const k of ['review-runs', 'queue-preview', 'review-progress']) void qc.invalidateQueries({ queryKey: [k] })
+    if (handoff.current !== pending) return
+    handoff.current = null
+    if (tab && !tab.closed && taskUrl) {
+      tab.location.replace(taskUrl)
+    } else {
+      tab?.close()
+      if (!tab || taskUrl === undefined) toast.info('Open Label Studio from the inspection review page.')
+    }
+    setJobId(null)
+    const next = new URLSearchParams(search)
+    next.set('run', run)
+    next.set('product', app.domain)
+    void navigate({ pathname: '/review/progress', search: next.toString() })
   }
 
-  if (sent && !resend) return <SentPanel sent={sent} onAgain={() => setResend(true)} outcome={outcome} />
+  function sendDone(job: S['Job']) {
+    const result = job.status === 'done' ? job.result as SendOutcome : null
+    setOutcome(result)
+    for (const k of ['review-runs', 'queue-preview', 'review-progress']) void qc.invalidateQueries({ queryKey: [k] })
+    if (result?.ok) {
+      setResend(false)
+      toast.success(sendMessage(result))
+      if (handoff.current) {
+        void openSentReview(handoff.current)
+        return
+      }
+    }
+    closeReviewTab()
+    setJobId(null)
+  }
+
+  if (sent && !resend && !jobId) return <SentPanel run={run} sent={sent} onAgain={() => setResend(true)} outcome={outcome} />
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border p-3">
-        <div className="flex min-w-72 flex-1 items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
+        <details className="min-w-0 flex-1">
+          <summary className="cursor-pointer text-sm font-medium">Review settings</summary>
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
           <Hint className="shrink-0 text-muted-foreground" text="Boxes in this range send their image to review. Below it: ignored as noise. Above it: trusted.">
             <span className="underline decoration-dotted">Doubtful range</span>
           </Hint>
-          <div className="max-w-sm flex-1 px-1">
+          <div className="w-36 px-1 sm:w-48">
             <Slider aria-label="Doubtful confidence range" min={0.05} max={1} step={0.05} minStepsBetweenValues={1} value={band}
               onValueChange={(v) => Array.isArray(v) && setBand([round2(v[0]), round2(v[1])])} />
           </div>
           <span className="tabular-nums" data-testid="band-value">{band[0].toFixed(2)} – {band[1].toFixed(2)}</span>
-        </div>
+          </div>
+        </details>
         <Popover>
           <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-            <SlidersHorizontal data-icon="inline-start" /> Spot check &amp; manual flags
+            <SlidersHorizontal data-icon="inline-start" /> Add images or spot checks
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-96 space-y-4">
+          <PopoverContent align="end" className="w-[min(24rem,90vw)] space-y-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between text-sm">
                 <Hint text="Share of auto-accepted images reviewed anyway, to catch missed defects."><span className="underline decoration-dotted">Random spot check</span></Hint>
@@ -207,18 +265,20 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
             <StatCard label="Auto-accepted" value={p.auto_accepted} />
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Hint text={ls.data?.online ? '' : 'Label Studio is offline. Start it with ./start_all.sh.'}>
-              <Button size="lg" className="h-10 px-4 text-base" disabled={!ls.data?.online || !toSend.length || !!jobId || send.isPending}
-                onClick={() => setConfirm(true)}>
-                <Send data-icon="inline-start" /> Send {plural(toSend.length, 'image')} to Label Studio
-              </Button>
-            </Hint>
-            <a href={lsUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline' })}>
-              <ExternalLink data-icon="inline-start" /> Open Label Studio
-            </a>
-          </div>
-          {jobId && <JobProgress jobId={jobId} quiet label="Sending to Label Studio…" onDone={sendDone} />}
+          {queue.length > 0 && <InspectionAction title={`${plural(toSend.length, 'image')} selected`} actions={
+            <>
+              <Button variant="outline" disabled={sendDisabled} onClick={() => setConfirm(true)}>Send only</Button>
+              <Hint text={ls.data?.online ? '' : 'Label Studio is unavailable.'}>
+                <Button disabled={sendDisabled} onClick={() => void doSend(true)}>
+                  <ExternalLink data-icon="inline-start" /> Send &amp; open in Label Studio
+                </Button>
+              </Hint>
+            </>
+          }>
+            The first review opens in a new tab. Use Send only if someone else will review these images.
+          </InspectionAction>}
+          {jobId && <JobProgress jobId={jobId} quiet pollInBackground label="Sending to Label Studio…"
+            onDone={sendDone} onTrackingError={closeReviewTab} />}
           {outcome && <ScriptResult ok={outcome.ok} okText={sendMessage(outcome)} failText="Sending failed. See the script output below." log={outcome.log} />}
 
           {queue.length > 0 ? (
@@ -251,7 +311,10 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
               <Lightbox items={items} index={open} onIndexChange={setOpen} />
             </section>
           ) : (
-            <EmptyState title="Nothing is flagged for review">No box falls in the doubtful range. Widen the range above, or add a random spot check.</EmptyState>
+            <EmptyState title="No images selected for review"
+              action={<AppLink to={`/inspect/runs/${run}`} className={buttonVariants({ variant: 'outline' })}>Back to results</AppLink>}>
+              You can leave this inspection as it is, or choose images using Add images or spot checks.
+            </EmptyState>
           )}
         </>
       )}
@@ -261,7 +324,7 @@ function Queue({ run, option, defaults }: { run: string; option: S['RunOption'];
         description={sent
           ? 'Images already in Label Studio will be skipped.'
           : `They appear in the ${app.product.ls_title} project with the model's boxes pre-drawn, ready for a reviewer.`}
-        confirmLabel="Send" onConfirm={doSend} />
+        confirmLabel="Send" onConfirm={() => void doSend()} />
     </div>
   )
 }
@@ -277,24 +340,24 @@ export function ReviewQueuePage() {
 
   return (
     <>
-      <PageHeader title="Review queue"
-        subtitle="Pick an inspection run and the confidence range that counts as doubtful. Flagged images go to Label Studio with the model's boxes pre-drawn, so a reviewer only has to correct them." />
+      <InspectionWorkflow step="Choose images" />
+      <PageHeader title="Review queue" subtitle="Check the suggested images, add any others you want reviewed, then send them to Label Studio." />
       <LabelStudioNotice doing="sent" />
       <Async query={runs}>
         {() => !option ? (
           <EmptyState title={`No ${app.product.label} inspection runs yet`}
             action={<AppLink to="/inspect" className={buttonVariants({ variant: 'outline' })}>Go to Inspect</AppLink>}>
-            Set the confidence threshold to <b>0.25</b> on the Inspect page and run a batch inspection (e.g. on the production pool folder).
+            Start an inspection to choose images for review.
           </EmptyState>
         ) : (
           <div className="space-y-4">
             <label className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Inspection run</span>
-              <NativeSelect aria-label="Inspection run" className="min-w-80" value={option.run}
+              <NativeSelect aria-label="Inspection run" className="max-w-full" value={option.run}
                 onChange={(e) => setSp((prev) => { const n = new URLSearchParams(prev); n.set('run', e.target.value); return n }, { replace: true })}>
                 {list.map((r) => (
                   <option key={r.run} value={r.run}>
-                    {r.run} · {r.input_folder} · {r.images} images · threshold {r.conf_threshold ?? '?'}
+                    {formatDate(r.run_time) || r.run} · {r.input_folder} · {plural(r.images, 'image')}
                   </option>
                 ))}
               </NativeSelect>

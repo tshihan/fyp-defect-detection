@@ -1,14 +1,16 @@
-import { Check, Download, ExternalLink, Pencil } from 'lucide-react'
+import { Check, Download, ExternalLink, Pencil, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { useCollect, useCorrections, useLabelStudio, useReviewProgress } from '@/api/hooks'
+import { useCollect, useCorrections, useReviewProgress, useRun } from '@/api/hooks'
 import type { S } from '@/api/client'
 import { useApp } from '@/app/AppContext'
+import { AppLink } from '@/components/AppLink'
 import { Hint } from '@/components/Hint'
 import { ImageWithBoxes } from '@/components/ImageWithBoxes'
+import { InspectionAction, InspectionWorkflow } from '@/components/InspectionWorkflow'
 import { JobProgress } from '@/components/JobProgress'
-import { LabelStudioNotice } from '@/components/LabelStudioNotice'
 import { PageHeader } from '@/components/PageHeader'
 import { Paginator, usePagination } from '@/components/Paginator'
 import { ScriptResult } from '@/components/ScriptResult'
@@ -20,6 +22,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDate, plural } from '@/lib/format'
+import { ReviewInbox } from './ReviewInbox'
 
 const CARD_PAGE = 8
 const ROW_PAGE = 20
@@ -138,12 +141,23 @@ function LatestCorrections({ c }: { c: S['Corrections'] }) {
 }
 
 export function ReviewProgressPage() {
-  const app = useApp()
+  const [search] = useSearchParams()
+  const { domain } = useApp()
+  const run = search.get('run') || undefined
+  return run ? <ReviewProgressView key={`${domain}:${run}`} domain={domain} run={run} /> : <ReviewInbox />
+}
+
+export function ProjectReviewPage() {
+  const { domain } = useApp()
+  return <ReviewProgressView key={domain} domain={domain} />
+}
+
+function ReviewProgressView({ domain, run }: { domain: string; run?: string }) {
   const qc = useQueryClient()
-  const ls = useLabelStudio()
-  const progress = useReviewProgress(app.domain)
-  const corrections = useCorrections(app.domain)
-  const collect = useCollect(app.domain)
+  const inspection = useRun(run)
+  const progress = useReviewProgress(domain, run)
+  const corrections = useCorrections(domain, run)
+  const collect = useCollect(domain, run)
   const [jobId, setJobId] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<{ ok: boolean; log: string } | null>(null)
 
@@ -162,45 +176,77 @@ export function ReviewProgressPage() {
     for (const k of ['review-progress', 'corrections', 'readiness', 'review-runs']) void qc.invalidateQueries({ queryKey: [k] })
   }
 
-  const p = progress.data
-  const lsUrl = ls.data?.url ?? 'http://localhost:8080'
+  const details = inspection.data
+  const queuePath = run ? `/review/queue?run=${run}` : '/review/queue'
+  const refresh = <Button variant="outline" onClick={() => void progress.refetch()} disabled={progress.isFetching}>
+    <RefreshCw data-icon="inline-start" /> Refresh status
+  </Button>
 
   return (
     <>
-      <PageHeader title="Review progress"
-        subtitle={<>How many flagged images have been reviewed in Label Studio. Collect the submitted corrections to turn them into training data in <code>data/corrections/</code>.</>} />
-      <LabelStudioNotice doing="collected" />
+      {run && <InspectionWorkflow step="Review & collect" />}
+      <PageHeader title={run ? "Inspection review" : "Project-wide reviews"} subtitle={run
+        ? `Inspection ${formatDate(details?.run_time) || run}${details?.input_folder ? ` · ${details.input_folder}` : ''}`
+        : 'Track the Label Studio reviews for this product and collect saved corrections.'}>
+        {run && <AppLink to={`/inspect/runs/${run}`} className={buttonVariants({ variant: 'outline' })}>Inspection results</AppLink>}
+        <AppLink to="/review/progress" className={buttonVariants({ variant: 'ghost' })}>Back to review inbox</AppLink>
+      </PageHeader>
       <Async query={progress}>
-        {() => p && p.online && !p.project_found ? (
-          <EmptyState title={`Project “${p.project_title}” not found`}>
-            Create it with <code>.venv-labelstudio/bin/python -m backend.review.setup_labelstudio_projects</code>.
+        {(p) => {
+          if (!p.online) return <InspectionAction title="Review status is unavailable" actions={refresh}>
+            Check that Label Studio is running and that the app can access the review project.
+          </InspectionAction>
+          if (!p.project_found) return <EmptyState title={`Review project “${p.project_title}” is missing`}>
+            Ask the person who manages this system to set up the Label Studio project.
           </EmptyState>
-        ) : p && p.online ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <StatCard label="In review queue" value={p.queued} />
-              <StatCard label="Reviewed" value={p.reviewed} />
-              <StatCard label="Skipped" value={p.skipped} />
-              <StatCard label="Remaining" value={p.remaining} />
+          if (!p.queued) return <InspectionAction title={run && details?.has_review_queue
+            ? 'No tasks linked to this inspection' : 'No images have been sent for review'}
+            actions={<AppLink to={run && details?.has_review_queue ? '/review/progress' : queuePath} className={buttonVariants()}>
+              {run && details?.has_review_queue ? 'Open review inbox' : 'Open review queue'}
+            </AppLink>}>
+            {run && details?.has_review_queue
+              ? 'If these images already went to Label Studio, you can find their original inspection in the inbox.'
+              : 'Choose images in the review queue to send them to Label Studio.'}
+          </InspectionAction>
+
+          const waiting = p.remaining > 0
+          const ready = p.not_collected > 0
+          const busy = !!jobId || collect.isPending
+          return (
+            <div className="space-y-4">
+              <InspectionAction title={ready ? 'Corrections ready to collect' : waiting ? 'Continue reviewing in Label Studio' : 'Review complete'}
+                actions={
+                  <>
+                    {(waiting || p.project_url) && <a href={p.next_task_url ?? p.project_url ?? undefined} target="_blank" rel="noreferrer"
+                      className={buttonVariants({ variant: waiting && !ready ? 'default' : 'outline' })}>
+                      <ExternalLink data-icon="inline-start" /> {waiting ? 'Open next review in Label Studio' : 'Open Label Studio project'}
+                    </a>}
+                    {ready && <Button onClick={start} disabled={busy}>
+                      <Download data-icon="inline-start" /> Collect {plural(p.not_collected, 'new correction')}{!run && ' across this project'}
+                    </Button>}
+                    {waiting && refresh}
+                  </>
+                }>
+                {ready
+                  ? `Collect the saved reviews${run ? ' for this inspection' : ''}. ${waiting ? 'You can return to Label Studio for the remaining images.' : 'The results will appear below.'}`
+                  : waiting ? 'Save your review in the new tab, then return here. The status updates automatically.'
+                    : p.already_collected ? 'All saved reviews have been collected.' : 'All review tasks were skipped. There are no corrections to collect.'}
+              </InspectionAction>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard label="Awaiting review" value={p.remaining} />
+                <StatCard label="Ready to collect" value={p.not_collected} />
+                <StatCard label="Collected" value={p.already_collected} />
+                <StatCard label="Skipped" value={p.skipped} />
+              </div>
+              <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                <span>{p.reviewed + p.skipped} of {p.queued} review tasks resolved</span>
+                <Progress aria-label="Review progress" className="max-w-60 flex-1" value={Math.round(((p.reviewed + p.skipped) / p.queued) * 100)} />
+              </div>
+              {jobId && <JobProgress jobId={jobId} quiet label="Collecting corrections…" onDone={done} />}
+              {outcome && <ScriptResult ok={outcome.ok} okText="Corrections collected." failText="Collecting failed. See the details below." log={outcome.log} />}
             </div>
-            {p.queued > 0 && <Progress aria-label="Review progress" value={Math.round(((p.reviewed + p.skipped) / p.queued) * 100)} />}
-            <div className="flex flex-wrap items-center gap-3">
-              <Hint text={p.not_collected ? '' : 'Every reviewed image is already collected. Review more images in Label Studio first.'}>
-                <Button size="lg" className="h-10 px-4 text-base" disabled={!p.not_collected || !!jobId || collect.isPending} onClick={start}>
-                  <Download data-icon="inline-start" /> Collect {plural(p.not_collected, 'new correction')}
-                </Button>
-              </Hint>
-              <a href={lsUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: 'outline' })}>
-                <ExternalLink data-icon="inline-start" /> Open Label Studio
-              </a>
-              {p.reviewed > p.not_collected && (
-                <span className="text-sm text-muted-foreground">{p.reviewed - p.not_collected} reviewed image(s) already collected into <code>data/corrections/</code>.</span>
-              )}
-            </div>
-            {jobId && <JobProgress jobId={jobId} quiet label="Collecting corrections…" onDone={done} />}
-            {outcome && <ScriptResult ok={outcome.ok} okText="Corrections collected." failText="Collecting failed. See the script output below." log={outcome.log} />}
-          </div>
-        ) : null}
+          )
+        }}
       </Async>
       {corrections.data && <LatestCorrections key={corrections.data.export} c={corrections.data} />}
     </>

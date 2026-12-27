@@ -3,11 +3,11 @@ import type { ComponentProps } from 'react'
 
 /** Links that keep the query string (product, folder, threshold) when moving between pages. */
 function withSearch(to: To, search: string): To {
-  if (typeof to !== 'string') return { search, ...to }
-  const [path, own] = to.split('?')
-  if (!own) return { pathname: path, search }
-  // A link's own parameters (e.g. ?run=…) are added to the ones already in the URL
   const merged = new URLSearchParams(search)
+  // Inspection-specific links opt in to carrying the run. Product-wide navigation starts unfiltered.
+  merged.delete('run')
+  if (typeof to !== 'string') return { search: merged.toString(), ...to }
+  const [path, own] = to.split('?')
   new URLSearchParams(own).forEach((v, k) => merged.set(k, v))
   return { pathname: path, search: `?${merged}` }
 }

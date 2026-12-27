@@ -210,8 +210,8 @@ export function ReviewRecordPage() {
     <Async query={batches}>
       {(l) => !l.length ? (
         <EmptyState title={`No reviews of ${app.product.label} collected yet`}
-          action={<AppLink to="/review/progress" className={buttonVariants({ variant: 'outline' })}>Go to Review progress</AppLink>}>
-          Review images in Label Studio, then collect them on the Review progress page.
+          action={<AppLink to="/review/progress" className={buttonVariants({ variant: 'outline' })}>Open review inbox</AppLink>}>
+          Open an inspection from the review inbox to collect the saved Label Studio reviews.
         </EmptyState>
       ) : (
         <MasterDetail list={<BatchList batches={l} current={current ?? ''} />}>

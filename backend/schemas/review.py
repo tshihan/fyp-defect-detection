@@ -12,6 +12,7 @@ class SentStatus(Api):
 
 class RunOption(Api):
     run: str
+    run_time: str | None = None
     input_folder: str
     images: int
     conf_threshold: float | None = None
@@ -58,6 +59,13 @@ class QueuePreview(Api):
     queue: list[QueueItem]
 
 
+class ReviewInspection(Api):
+    run: str
+    queued: int
+    remaining: int
+    not_collected: int
+
+
 class ReviewProgress(Api):
     online: bool
     project_found: bool
@@ -68,6 +76,9 @@ class ReviewProgress(Api):
     remaining: int
     not_collected: int
     already_collected: int
+    project_url: str | None = None
+    next_task_url: str | None = None
+    inspections: list[ReviewInspection] = Field(default_factory=list)
 
 
 class CorrectionItem(Api):

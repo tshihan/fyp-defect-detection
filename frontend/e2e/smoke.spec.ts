@@ -19,7 +19,7 @@ const ROUTES = [
   ['/inspect', 'Inspect'],
   ['/inspect/conveyor', 'Conveyor demo'],
   ['/review/queue', 'Review queue'],
-  ['/review/progress', 'Review progress'],
+  ['/review/progress', 'Review inbox'],
   ['/review/retrain', 'Retrain'],
   ['/audit/quality', ''],
   ['/audit/history', ''],
@@ -65,9 +65,10 @@ test('inspect uploaded images → run page → lightbox', async ({ page }) => {
   let runId: string | undefined
   try {
     await page.goto('/inspect?product=steel')
+    await page.getByRole('button', { name: 'Upload images', exact: true }).click()
     const upload = page.waitForResponse((r) => r.url().endsWith('/api/uploads') && r.request().method() === 'POST')
     await page.locator('input[type=file]').setInputFiles(files.map((f) => path.join(STEEL_INPUT, f)))
-    await page.getByRole('button', { name: 'Inspect 3 uploaded images' }).click()
+    await page.getByRole('button', { name: 'Inspect 3 images' }).click()
     uploadedFolder = ((await (await upload).json()) as { folder: string }).folder
 
     await page.waitForURL(/\/inspect\/runs\/[^/?]+/, { timeout: 60_000 })
@@ -108,12 +109,14 @@ test('review queue: moving the doubtful range changes the preview', async ({ pag
   const flagged = page.getByText('Flagged for review').locator('xpath=following-sibling::*').first()
   await expect(flagged).toContainText('/')
   const before = await flagged.textContent()
+  await page.getByText('Review settings', { exact: true }).click()
   await page.locator('[data-slot=slider-thumb] input').nth(1).focus()
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft')
   await expect(page.getByTestId('band-value')).toContainText('0.25 – 0.35')
   await expect(flagged).not.toHaveText(before!)
   // Nothing is sent from a test: only open and cancel the confirmation
-  await page.getByRole('button', { name: /^Send \d+ images? to Label Studio/ }).click()
+  await expect(page.getByRole('button', { name: 'Send & open in Label Studio' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Send only', exact: true }).click()
   await expect(page.getByRole('alertdialog')).toBeVisible()
   await page.getByRole('button', { name: 'Cancel' }).click()
 })
@@ -125,7 +128,8 @@ test('review progress and retrain show their status', async ({ page, request }) 
   await expect(page.getByRole('heading', { name: 'Training history' })).toBeVisible()
   test.skip(!ls.online, 'Label Studio is offline')
   await page.goto('/review/progress?product=steel')
-  await expect(page.getByText('In review queue')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Review inbox', level: 1 })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Inspections in review' }).or(page.getByText('No inspections in review', { exact: true }))).toBeVisible()
 })
 
 test('inspection history: picking another inspection updates the page', async ({ page }) => {

@@ -2,12 +2,12 @@
 review progress and the latest collected corrections."""
 import json
 import re
-from datetime import datetime
+import threading
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend import settings
-from backend.dataset_config import CORRECTIONS_DIR
+from backend.dataset_config import CORRECTIONS_DIR, parse_data_timestamp
 from backend.review.retrain import load_registry
 from backend.review.select_for_review import (
     DEFAULT_ACCEPT_MIN,
@@ -18,6 +18,8 @@ from backend.review.select_for_review import (
     select_for_review,
 )
 from backend.services import context, inspect, labelstudio
+
+_collect_lock = threading.Lock()
 
 
 def defaults() -> dict:
@@ -65,8 +67,10 @@ def run_options(domain: str) -> list[dict]:
     out = []
     for run_dir, results in inspect.runs_for_domain(domain):
         first = results[0]
+        stamp = parse_data_timestamp(run_dir.name)
         out.append({
             "run": run_dir.name,
+            "run_time": stamp.isoformat() if stamp else None,
             "input_folder": Path(first["image_path"]).parent.name if first.get("image_path") else "?",
             "images": len(results),
             "conf_threshold": first.get("conf_threshold"),
@@ -136,10 +140,14 @@ def send_to_label_studio(domain: str, run_id: str, review_min: float, accept_min
     return {"ok": ok, "log": log, **counts}
 
 
-def collect_corrections(domain: str, job=None) -> dict:
-    if job:
-        job.update(0.3, "Collecting corrections…")
-    ok, log = labelstudio.run_script("backend.review.import_corrections", "--domain", domain)
+def collect_corrections(domain: str, job=None, run: str | None = None) -> dict:
+    args = ["--domain", domain]
+    if run is not None:
+        args.extend(("--run", run))
+    with _collect_lock:
+        if job:
+            job.update(0.3, "Collecting corrections…")
+        ok, log = labelstudio.run_script("backend.review.import_corrections", *args)
     return {"ok": ok, "log": log}
 
 
@@ -174,20 +182,23 @@ def _final_boxes(export_dir: Path, filename: str, class_names: list[str]) -> tup
     return boxes, w, h
 
 
-def latest_corrections(domain: str) -> dict | None:
+def latest_corrections(domain: str, run: str | None = None) -> dict | None:
     """Latest corrections export for this product: what the reviewer changed, image by image."""
     exports = sorted(CORRECTIONS_DIR.glob(f"*/{domain}/manifest.json"), reverse=True)
-    if not exports:
+    for path in exports:
+        manifest = json.loads(path.read_text())
+        if run is not None:
+            manifest = [row for row in manifest if row.get("source_run") == run]
+        if manifest:
+            export_dir = path.parent
+            break
+    else:
         return None
-    export_dir = exports[0].parent
-    manifest = json.loads(exports[0].read_text())
     classes_txt = export_dir / "classes.txt"
     class_names = classes_txt.read_text().split() if classes_txt.exists() else []
     collected = export_dir.parent.name
-    try:
-        collected_at = datetime.strptime(collected, "%Y-%m-%d_%H%M%S").isoformat()
-    except ValueError:
-        collected_at = None
+    timestamp = parse_data_timestamp(collected)
+    collected_at = timestamp.isoformat() if timestamp else None
 
     items = []
     for m in manifest:

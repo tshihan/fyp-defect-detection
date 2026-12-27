@@ -5,6 +5,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory, mkdtemp
 from urllib.parse import parse_qs, urlparse
 
 from backend.dataset_config import CORRECTIONS_DIR, ENV_FILE, REPO_ROOT, collected_reviews
@@ -54,7 +55,7 @@ def latest_submitted_annotation(task):
     return max(submitted, key=lambda a: str(a.get("updated_at") or a.get("created_at")), default=None)
 
 
-def export_domain(client, domain, out_root, review_mode="Label Studio review", include_collected=False):
+def export_domain(client, domain, out_root, review_mode="Label Studio review", include_collected=False, run=None):
     spec = PROJECTS[domain]
     names = class_names(spec["label_config"])
     class_index = {name: i for i, name in enumerate(names)}
@@ -73,6 +74,8 @@ def export_domain(client, domain, out_root, review_mode="Label Studio review", i
         data = task.data or {}
         if "review_reasons" not in data:
             skipped["practice_task"] += 1
+            continue
+        if run is not None and data.get("source_run") != run:
             continue
         annotation = latest_submitted_annotation(task)
         if annotation is None:
@@ -135,6 +138,7 @@ def main():
     parser.add_argument("--review-mode", default="Label Studio review",
                         help="How the reviews were made, recorded in the audit trail "
                              "(e.g. \"simulated (dataset ground-truth labels)\")")
+    parser.add_argument("--run", help="Only collect reviews from this inspection run")
     parser.add_argument("--output", default=None,
                         help="Output folder (default: data/corrections/<timestamp>)")
     parser.add_argument("--include-collected", action="store_true",
@@ -145,10 +149,26 @@ def main():
     from label_studio_sdk import LabelStudio
     client = LabelStudio(base_url=os.environ["LS_URL"], api_key=os.environ["LS_API_TOKEN"])
 
-    out_root = Path(args.output) if args.output else CORRECTIONS_DIR / datetime.now().strftime("%Y-%m-%d_%H%M%S")
     domains = list(PROJECTS) if args.domain == "all" else [args.domain]
-    for domain in domains:
-        export_domain(client, domain, out_root, args.review_mode, args.include_collected)
+
+    def export_to(out_root):
+        for domain in domains:
+            export_domain(client, domain, out_root, args.review_mode, args.include_collected, args.run)
+
+    if args.output:
+        out_root = Path(args.output)
+        export_to(out_root)
+    else:
+        CORRECTIONS_DIR.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=CORRECTIONS_DIR.parent) as temp:
+            staged = Path(temp) / "corrections"
+            export_to(staged)
+            if not list(staged.glob("*/manifest.json")):
+                return
+            stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")
+            out_root = Path(mkdtemp(prefix=f"{stamp}_", dir=CORRECTIONS_DIR))
+            staged.rename(out_root)
+
     if out_root.exists():
         print(f"\nCorrections saved → {out_root}\n")
 

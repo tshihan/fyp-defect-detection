@@ -32,7 +32,7 @@ export function Dropzone({ files, onChange }: { files: File[]; onChange: (files:
       >
         <ImagePlus className="size-6 text-muted-foreground" />
         <div className="text-sm font-medium">Drop images here, or click to choose</div>
-        <div className="text-xs text-muted-foreground">jpg, png, bmp or tiff. Optional: without uploads, the selected input folder is used.</div>
+        <div className="text-xs text-muted-foreground">JPG, PNG, BMP or TIFF.</div>
         <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" data-testid="file-input"
           onChange={(e) => { add(e.target.files); e.target.value = '' }} />
       </div>
