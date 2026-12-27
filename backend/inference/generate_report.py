@@ -3,6 +3,7 @@ import json
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from fpdf import FPDF
 
@@ -152,8 +153,11 @@ def generate_report(results, input_dir, output_dir, model_name="YOLOv11"):
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     prefix = DATASETS[domain_of(model_name) or "steel"]["short"]
-    out_path = output_dir / f"{prefix}_DefectReport_{ts}.pdf"
-    pdf.output(str(out_path))
+    contents = pdf.output()
+    with NamedTemporaryFile(prefix=f"{prefix}_DefectReport_{ts}_", suffix=".pdf", dir=output_dir,
+                            delete=False) as report:
+        report.write(contents)
+        out_path = report.name
     print(f"PDF report saved → {out_path}")
     return str(out_path)
 

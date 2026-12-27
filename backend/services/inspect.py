@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from backend import model_cache, settings
-from backend.dataset_config import DATASETS, IMAGE_EXT, domain_of, needs_grayscale
+from backend.dataset_config import DATASETS, IMAGE_EXT, domain_of, inspection_run_time, needs_grayscale
 from backend.services import context
 
 REPORT_NAME = "inspection_report.pdf"  # copy kept next to a run's results, so the run page can link it
@@ -138,20 +138,14 @@ def runs_for_domain(domain: str) -> list[tuple[Path, list[dict]]]:
     return runs
 
 
-def _run_time(run_id: str) -> str | None:
-    try:
-        return datetime.strptime(run_id, "%Y-%m-%d_%H%M%S").isoformat()
-    except ValueError:
-        return None
-
-
 def run_summary(run_dir: Path, results: list[dict]) -> dict:
     first = results[0]
     defects = sum(bool(r["detections"]) for r in results)
     image_path = first.get("image_path")
+    run_time = inspection_run_time(run_dir.name)
     return {
         "run": run_dir.name,
-        "run_time": _run_time(run_dir.name),
+        "run_time": run_time.isoformat() if run_time else None,
         "model": first.get("model"),
         "input_folder": Path(image_path).parent.name if image_path else None,
         "images": len(results),

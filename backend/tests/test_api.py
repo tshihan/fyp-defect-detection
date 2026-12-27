@@ -1,11 +1,13 @@
 """API tests with FastAPI's TestClient against the repo's real data. Writes go to temp folders; Label Studio
 and the retrain process are mocked."""
 import json
+from datetime import datetime
 
 import pytest
 
-from backend import retrain_job
-from backend.services import labelstudio
+from backend import retrain_job, settings
+from backend.inference import generate_report, predict_batch_images
+from backend.services import context, labelstudio
 from backend.tests.conftest import requires_data, wait_job
 
 pytestmark = requires_data
@@ -208,6 +210,44 @@ def test_inspection_job_writes_a_run_and_report(client, tmp_output):
     # a second report for the same run (the "generate on demand" path)
     again = wait_job(client, client.post(f"/api/runs/{result['run_id']}/report").json()["job_id"])
     assert again["status"] == "done"
+
+
+def test_inspections_in_the_same_second_keep_separate_images_and_reports(client, tmp_output, monkeypatch, tmp_path):
+    from PIL import Image
+
+    class FixedTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 27, 16, 25, 5, tzinfo=tz)
+
+    monkeypatch.setattr(predict_batch_images, "datetime", FixedTime)
+    monkeypatch.setattr(generate_report, "datetime", FixedTime)
+    inputs = tmp_path / "inputs"
+    monkeypatch.setattr(context, "INPUT_IMAGES_DIR", inputs)
+    filenames = {"first": "first.jpg", "second": "second.jpg"}
+    for folder, name in filenames.items():
+        (inputs / folder).mkdir(parents=True)
+        Image.new("RGB", (96, 96), "white" if folder == "first" else "black").save(inputs / folder / name)
+
+    jobs = {
+        folder: client.post("/api/inspections", json={"domain": "steel", "folder": folder, "conf": 0.4, "report": True})
+        .json()["job_id"]
+        for folder in filenames
+    }
+    details = {}
+    for folder, job_id in jobs.items():
+        job = wait_job(client, job_id)
+        assert job["status"] == "done", job
+        run_id = job["result"]["run_id"]
+        details[folder] = client.get(f"/api/runs/{run_id}").json()
+        assert (tmp_output / run_id / "inspection_report.pdf").read_bytes().startswith(b"%PDF")
+
+    assert details["first"]["run"] != details["second"]["run"]
+    for folder, detail in details.items():
+        assert detail["run_time"] == "2026-12-27T16:25:05"
+        assert [item["filename"] for item in detail["results"]] == [filenames[folder]]
+        assert (tmp_output / detail["run"] / f"{folder}_detected.jpg").is_file()
+    assert len(list(settings.INSPECTION_REPORTS_DIR.glob("*.pdf"))) == 2
 
 
 def test_inspection_rejects_a_missing_folder_and_escapes(client):

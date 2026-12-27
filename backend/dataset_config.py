@@ -4,6 +4,7 @@ The one place that knows where data lives, what each domain is called, which cla
 images are preprocessed and which model is current. Stdlib-only so it can be imported from either virtualenv.
 """
 import json
+from datetime import datetime
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -57,6 +58,15 @@ DATASETS = {
     },
 }
 POOL_SEED = 42
+
+
+def inspection_run_time(run_id: str) -> datetime | None:
+    """Parse the timestamp shared by legacy run IDs and IDs with a unique suffix."""
+    stamp = "_".join(run_id.split("_", 2)[:2])
+    try:
+        return datetime.strptime(stamp, "%Y-%m-%d_%H%M%S")
+    except ValueError:
+        return None
 
 
 def domain_of(model_name):

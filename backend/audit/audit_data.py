@@ -9,10 +9,9 @@ Nothing here creates new data. Sources:
 Standard library only, so it can be imported from either virtualenv.
 """
 import json
-from datetime import datetime
 from pathlib import Path
 
-from backend.dataset_config import CORRECTIONS_DIR, DATASETS, OUTPUT_DIR, REGISTRY_PATH, domain_of
+from backend.dataset_config import CORRECTIONS_DIR, DATASETS, OUTPUT_DIR, REGISTRY_PATH, domain_of, inspection_run_time
 
 CLASS_TO_DOMAIN = {c: d for d, spec in DATASETS.items() for c in spec["names"]}
 DEFAULT_REVIEW_MODE = "Label Studio review"
@@ -30,10 +29,8 @@ def _domain(model, classes):
 
 
 def _run_time(run_name):
-    try:
-        return datetime.strptime(run_name, "%Y-%m-%d_%H%M%S").isoformat(sep=" ")
-    except ValueError:
-        return run_name
+    run_time = inspection_run_time(run_name)
+    return run_time.isoformat(sep=" ") if run_time else run_name
 
 
 def _review_status(queue):

@@ -3,6 +3,7 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
+from tempfile import mkdtemp
 
 import cv2
 from ultralytics import YOLO
@@ -15,9 +16,6 @@ def predict_batch(model_path, input_dir, conf, output_dir, progress=None, model=
     """Run the detector over a folder. `progress(done, total, filename)` is called after each image and
     `model` lets a caller pass an already loaded YOLO model (the web backend caches one)."""
     input_dir = Path(input_dir)
-    run_id = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    output_dir = Path(output_dir) / run_id
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     image_paths = sorted(
         p for p in input_dir.iterdir()
@@ -27,6 +25,11 @@ def predict_batch(model_path, input_dir, conf, output_dir, progress=None, model=
     if not image_paths:
         print(f"No images found in {input_dir}")
         return []
+
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")
+    output_root = Path(output_dir)
+    output_root.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(mkdtemp(prefix=f"{stamp}_", dir=output_root))
 
     model = model or YOLO(model_path)
     names = model.names
