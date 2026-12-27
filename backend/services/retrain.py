@@ -204,6 +204,8 @@ def result_line(job: dict) -> tuple[str, str, bool]:
     if job["kind"] == "control":
         return "green", "Comparison run finished. Its scores are in the training history below.", False
     if run["promoted"]:
+        if run.get("benchmark_error"):
+            return "orange", f"{ver(entry, run['promoted_as'])} is now in use. Benchmark failed. See the log below.", False
         return "green", (f"Retrain finished and passed every safety check. "
                          f"{ver(entry, run['promoted_as'])} is now in use."), False
     failed = sum(not c["passed"] for c in run["promotion_checks"])
@@ -263,6 +265,8 @@ def history(domain: str) -> list[dict]:
             title = f"Retrained with {n} corrections and put into use as {ver(entry, run['promoted_as'])}"
             summary = (f"Passed all {len(checks)} safety checks. Compared with {base_ver} it "
                        f"{tradeoff(base, new, numbers=True)}.")
+            if run.get("benchmark_error"):
+                summary += " The automatic benchmark failed."
         else:
             kind = "rejected"
             title = f"Retrained with {n} corrections, not put into use"

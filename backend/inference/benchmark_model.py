@@ -195,7 +195,7 @@ def _time_label_studio_export(items, domain, tmp):
 
 def _time_pdf(items, domain, tmp, model_file):
     """Seconds to generate the inspection PDF report for the benchmark images."""
-    from generate_report import generate_report
+    from backend.inference.generate_report import generate_report
     t0 = time.perf_counter()
     generate_report(items, DATASETS[domain]["root"] / "test" / "images", tmp / "pdf", model_name=model_file)
     return round(time.perf_counter() - t0, 2)

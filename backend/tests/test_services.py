@@ -145,3 +145,39 @@ def test_readiness_for_steel_says_no_new_corrections():
     view = retrain.readiness_view("steel")
     assert view["step"] == "review" and not view["can_retrain"]
     assert view["corrections_used"] > 0
+
+
+def test_benchmark_failure_keeps_promoted_model_and_reports_warning(tmp_path, monkeypatch):
+    from backend.inference import benchmark_model
+    from backend.review import retrain as training
+
+    weights = tmp_path / "pcb_best.pt"
+    weights.write_bytes(b"base")
+    candidate = tmp_path / "candidate.pt"
+    candidate.write_bytes(b"candidate")
+    monkeypatch.setattr(training, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(training, "RETRAIN_RUNS_DIR", tmp_path)
+    monkeypatch.setattr(training, "REGISTRY_PATH", tmp_path / "registry.json")
+    data = {"corrections_found": 1, "corrections_used": 1, "corrections_skipped": {},
+            "corrections_replacing_train_labels": 0, "corrections_per_export": {"new": 1},
+            "train_images": 4, "val_images": 2, "test_images": 2, "pool_size": 1}
+    monkeypatch.setattr(training, "build_dataset", lambda *a, **kw: data)
+    monkeypatch.setattr(training, "evaluate", lambda *a: {"mAP50": .9, "mAP50_95": .8, "per_class_AP50": {}})
+    monkeypatch.setattr(training, "test_box_counts", lambda domain: {})
+    monkeypatch.setattr(training, "fine_tune", lambda *a: (candidate, {"epochs": 1}))
+
+    def broken_benchmark(domain, model):
+        assert training.load_registry()[domain]["current"] == model
+        raise RuntimeError("simulated benchmark error")
+
+    monkeypatch.setattr(benchmark_model, "benchmark", broken_benchmark)
+    training.retrain("pcb", 1, "cpu", tmp_path, 1, False, True, False)
+    registry = training.load_registry()
+    entry = registry["pcb"]
+    run = entry["runs"][-1]
+    assert run["promoted"] and run["benchmark_error"] == "simulated benchmark error"
+    assert (tmp_path / entry["current"]).read_bytes() == b"candidate"
+    monkeypatch.setattr(retrain, "load_registry", lambda: registry)
+    monkeypatch.setattr(retrain.retrain_job, "exit_status", lambda job: "0")
+    job = {"domain": "pcb", "kind": "retrain", "started": run["started_at"]}
+    assert retrain.result_line(job) == ("orange", "v2 is now in use. Benchmark failed. See the log below.", False)

@@ -18,6 +18,7 @@ Run with the main .venv (needs ultralytics), from the repo root:
 import argparse
 import json
 import shutil
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -371,8 +372,17 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
 
     if new_file:
         # Speed + suggested threshold for the new version (backend/inference/benchmark_model.py)
-        from backend.inference.benchmark_model import benchmark
-        benchmark(domain, new_file)
+        try:
+            from backend.inference.benchmark_model import benchmark
+
+            benchmark(domain, new_file)
+        except (Exception, SystemExit) as exc:
+            message = str(exc) or type(exc).__name__
+            print(f"  Benchmark failed after activating {new_file}: {message}", file=sys.stderr)
+            registry = load_registry()
+            run_record = next(r for r in registry[domain]["runs"] if r["run"] == run_dir.name)
+            run_record["benchmark_error"] = message
+            save_registry(registry)
 
 
 def main():
