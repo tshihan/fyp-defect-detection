@@ -15,8 +15,7 @@ export function Dropzone({ files, onChange }: { files: File[]; onChange: (files:
   const add = (list: FileList | null) => {
     if (!list) return
     const incoming = [...list].filter((f) => OK.test(f.name))
-    const known = new Set(files.map((f) => f.name + f.size))
-    onChange([...files, ...incoming.filter((f) => !known.has(f.name + f.size))])
+    onChange([...files, ...incoming])
   }
 
   return (
@@ -40,7 +39,7 @@ export function Dropzone({ files, onChange }: { files: File[]; onChange: (files:
       {files.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {files.map((f, i) => (
-            <li key={f.name + f.size} className="group relative">
+            <li key={urls[i]} className="group relative">
               <img src={urls[i]} alt={f.name} title={f.name} className="size-16 rounded-md border object-cover" />
               <button type="button" aria-label={`Remove ${f.name}`}
                 onClick={() => onChange(files.filter((_, j) => j !== i))}

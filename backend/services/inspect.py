@@ -4,6 +4,7 @@ import json
 import shutil
 from datetime import datetime
 from pathlib import Path
+from unicodedata import normalize
 
 from backend import model_cache, settings
 from backend.dataset_config import DATASETS, IMAGE_EXT, domain_of, inspection_run_time, needs_grayscale
@@ -21,12 +22,22 @@ def save_uploads(domain: str, files: list[tuple[str, bytes]]) -> str:
         raise ValueError("No supported images in the upload (jpg, jpeg, png, bmp, tif, tiff).")
     base = f"{domain}_{datetime.now():%Y-%m-%d_%H%M%S}"
     folder, n = settings.UPLOADS_DIR / base, 1
-    while folder.exists():  # two uploads in the same second must not share a folder
-        n += 1
-        folder = settings.UPLOADS_DIR / f"{base}_{n}"
-    folder.mkdir(parents=True)
+    while True:
+        try:
+            folder.mkdir(parents=True)
+            break
+        except FileExistsError:
+            n += 1
+            folder = settings.UPLOADS_DIR / f"{base}_{n}"
+    seen = set()
     for name, data in images:
+        original = Path(name)
+        number = 1
+        while normalize("NFC", name).casefold() in seen:
+            number += 1
+            name = f"{original.stem}_{number}{original.suffix}"
         (folder / name).write_bytes(data)
+        seen.add(normalize("NFC", name).casefold())
     return folder.relative_to(settings.INPUT_IMAGES_DIR).as_posix()
 
 

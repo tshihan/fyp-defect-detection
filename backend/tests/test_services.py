@@ -87,6 +87,16 @@ def test_two_uploads_in_the_same_second_get_separate_folders(tmp_path, monkeypat
     assert [p.name for p in (tmp_path / two).iterdir()] == ["b.jpg"]
 
 
+def test_uploads_keep_distinct_files_with_the_same_name(tmp_path, monkeypatch):
+    from backend import settings
+
+    monkeypatch.setattr(settings, "UPLOADS_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(settings, "INPUT_IMAGES_DIR", tmp_path)
+    folder = inspect.save_uploads("steel", [("part.jpg", b"a"), ("part.jpg", b"b"), ("PART.JPG", b"c")])
+    files = {p.name: p.read_bytes() for p in (tmp_path / folder).iterdir()}
+    assert files == {"part.jpg": b"a", "part_2.jpg": b"b", "PART_3.JPG": b"c"}
+
+
 # ── real data ───────────────────────────────────────────────────────────────────
 @requires_data
 @pytest.mark.parametrize("domain", ["pcb", "steel"])
