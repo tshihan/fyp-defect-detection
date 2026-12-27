@@ -4,7 +4,9 @@ import os
 import uuid
 from collections import defaultdict
 from pathlib import Path
-from urllib.parse import quote
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, urlsplit
+from urllib.request import Request, urlopen
 
 from backend.dataset_config import ENV_FILE, REPO_ROOT, domain_of
 from backend.review.setup_labelstudio_projects import PROJECTS, load_env
@@ -95,6 +97,33 @@ def existing_review_images(client, project_id):
     }
 
 
+def ensure_images_accessible(client, project_id, tasks, base_url, token):
+    """Link only the folders needed for these tasks and confirm Label Studio can read each image."""
+    storages = client.import_storage.local
+    roots = {Path(s.path).resolve() for s in storages.list(project=project_id) if s.path}
+    for task in tasks:
+        image_url = task["data"]["image"]
+        image = REPO_ROOT / parse_qs(urlsplit(image_url).query)["d"][0]
+        if not image.is_file():
+            raise SystemExit(f"Original image is missing: {image.name}. Re-run the inspection.")
+        folder = image.parent
+        if not any(folder.is_relative_to(root) for root in roots):
+            storages.create(project=project_id, title=f"Inspection images: {folder.name}",
+                            path=str(folder), use_blob_urls=True)
+            roots.add(folder)
+
+        request = Request(base_url.rstrip("/") + image_url,
+                          headers={"Authorization": f"Token {token}", "Range": "bytes=0-0"})
+        try:
+            with urlopen(request, timeout=10) as response:
+                if not response.headers.get_content_type().startswith("image/") or not response.read(1):
+                    raise SystemExit(f"Label Studio did not return an image for {image.name}.")
+        except HTTPError as exc:
+            raise SystemExit(f"Label Studio could not open {image.name} (HTTP {exc.code}).") from exc
+        except URLError as exc:
+            raise SystemExit(f"Label Studio could not open {image.name}: {exc.reason}.") from exc
+
+
 def main():
     parser = argparse.ArgumentParser(description="Send a review_queue.json to Label Studio with model pre-annotations.")
     parser.add_argument("--queue", required=True, help="Path to review_queue.json from select_for_review.py")
@@ -120,10 +149,14 @@ def main():
             print(f"  [{domain}] {len(tasks)} task(s) written → {out_path}")
         return
 
+    if skipped:
+        raise SystemExit("Some selected images cannot be sent. Check the skipped images above.")
+
     from label_studio_sdk import LabelStudio
 
     load_env(ENV_FILE)
-    client = LabelStudio(base_url=os.environ["LS_URL"], api_key=os.environ["LS_API_TOKEN"])
+    base_url, token = os.environ["LS_URL"], os.environ["LS_API_TOKEN"]
+    client = LabelStudio(base_url=base_url, api_key=token)
     projects = {p.title: p for p in client.projects.list()}
 
     for domain, tasks in tasks_by_domain.items():
@@ -132,6 +165,7 @@ def main():
             raise SystemExit(f"Project '{title}' not found — run backend/review/setup_labelstudio_projects.py first.")
         project = projects[title]
 
+        ensure_images_accessible(client, project.id, tasks, base_url, token)
         already = existing_review_images(client, project.id)
         new_tasks = [t for t in tasks if t["data"]["image"] not in already]
         if len(new_tasks) < len(tasks):

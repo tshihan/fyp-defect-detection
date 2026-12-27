@@ -4,6 +4,7 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from backend import settings
 from backend.dataset_config import CORRECTIONS_DIR
@@ -112,18 +113,19 @@ def send_to_label_studio(domain: str, run_id: str, review_min: float, accept_min
     to_send = [q for q in queue if q["filename"] not in excluded_set]
     if not to_send:
         raise ValueError("Nothing to send: every flagged image is unticked.")
-    already_sent = (run_dir / "review_queue.json").exists()
     queue_path = run_dir / "review_queue.json"
     queue_file = build_queue_file(
         run_dir / "results.json", len(results), to_send, accepted, review_min, accept_min, spot_check, seed,
         [q["filename"] for q in queue if q["filename"] in excluded_set],
     )
-    queue_path.write_text(json.dumps(queue_file, indent=2))
-    if job:
-        job.update(0.3, "Sending to Label Studio…")
-    ok, log = labelstudio.run_script("backend.review.export_to_labelstudio", "--queue", str(queue_path))
-    if not ok and not already_sent:
-        queue_path.unlink(missing_ok=True)  # nothing reached Label Studio: don't mark the run as sent
+    with TemporaryDirectory(dir=run_dir) as pending_dir:
+        pending = Path(pending_dir) / queue_path.name
+        pending.write_text(json.dumps(queue_file, indent=2))
+        if job:
+            job.update(0.3, "Sending to Label Studio…")
+        ok, log = labelstudio.run_script("backend.review.export_to_labelstudio", "--queue", str(pending))
+        if ok:
+            pending.replace(queue_path)
     return {"ok": ok, "log": log, "sent": len(to_send)}
 
 
