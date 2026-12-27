@@ -42,6 +42,10 @@ Make the FYP's inspection → manual correction → retraining workflow easy to 
 - Send only keeps the existing confirmation and stays in the queue. If a popup is blocked, the inspection review page still offers the exact Label Studio task link. If sending fails, the waiting tab closes and the queue displays the error.
 - Verified in isolated Chromium and WebKit against real Label Studio, including both send actions, an injected job failure, and a blocked popup. Frontend type checks, lint, and production build passed. Evidence: `/private/tmp/fyp-inbox.FTRBWj/one-click.log` and `/private/tmp/fyp-inbox.FTRBWj/one-click-webkit.log`.
 
+## Steel demo reset command
+
+Run `.venv/bin/python scripts/reset_steel_demo.py` from the project root to preview. Add `--apply` to permanently delete Steel Label Studio tasks after ID 78 and move post-cutoff Steel inspection and upload folders into `data/reset_backups/`. The cutoff is inclusive through 18 November 2026. Protected task IDs, older records, and folders referenced by retained records are preserved. The live preview found task 79 and no folders to remove. The apply and repeat runs were verified on isolated Label Studio with synthetic records. No live deletion was performed.
+
 ## Resume here
 
 1. Read this handoff and check the current branch, status, and recent commits.
