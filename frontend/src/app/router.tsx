@@ -2,16 +2,6 @@ import { createBrowserRouter } from 'react-router'
 import { RedirectKeep } from '@/components/AppLink'
 import { AppShell } from './AppShell'
 import { Placeholder } from './Placeholder'
-import { HistoryPage } from '@/pages/audit/HistoryPage'
-import { QualityPage } from '@/pages/audit/QualityPage'
-import { ReportsPage } from '@/pages/audit/ReportsPage'
-import { ReviewRecordPage } from '@/pages/audit/ReviewRecordPage'
-import { ConveyorPage } from '@/pages/inspect/ConveyorPage'
-import { InspectPage } from '@/pages/inspect/InspectPage'
-import { RunPage } from '@/pages/inspect/RunPage'
-import { RetrainPage } from '@/pages/review/RetrainPage'
-import { ReviewProgressPage } from '@/pages/review/ReviewProgressPage'
-import { ReviewQueuePage } from '@/pages/review/ReviewQueuePage'
 
 export const router = createBrowserRouter([
   {
@@ -19,18 +9,18 @@ export const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { index: true, element: <RedirectKeep to="/inspect" /> },
-      { path: 'inspect', element: <InspectPage /> },
-      { path: 'inspect/runs/:runId', element: <RunPage /> },
-      { path: 'inspect/conveyor', element: <ConveyorPage /> },
+      { path: 'inspect', lazy: async () => ({ Component: (await import('@/pages/inspect/InspectPage')).InspectPage }) },
+      { path: 'inspect/runs/:runId', lazy: async () => ({ Component: (await import('@/pages/inspect/RunPage')).RunPage }) },
+      { path: 'inspect/conveyor', lazy: async () => ({ Component: (await import('@/pages/inspect/ConveyorPage')).ConveyorPage }) },
       { path: 'review', element: <RedirectKeep to="/review/queue" /> },
-      { path: 'review/queue', element: <ReviewQueuePage /> },
-      { path: 'review/progress', element: <ReviewProgressPage /> },
-      { path: 'review/retrain', element: <RetrainPage /> },
+      { path: 'review/queue', lazy: async () => ({ Component: (await import('@/pages/review/ReviewQueuePage')).ReviewQueuePage }) },
+      { path: 'review/progress', lazy: async () => ({ Component: (await import('@/pages/review/ReviewProgressPage')).ReviewProgressPage }) },
+      { path: 'review/retrain', lazy: async () => ({ Component: (await import('@/pages/review/RetrainPage')).RetrainPage }) },
       { path: 'audit', element: <RedirectKeep to="/audit/quality" /> },
-      { path: 'audit/quality', element: <QualityPage /> },
-      { path: 'audit/history/:runId?', element: <HistoryPage /> },
-      { path: 'audit/reviews/:exportId?', element: <ReviewRecordPage /> },
-      { path: 'audit/reports', element: <ReportsPage /> },
+      { path: 'audit/quality', lazy: async () => ({ Component: (await import('@/pages/audit/QualityPage')).QualityPage }) },
+      { path: 'audit/history/:runId?', lazy: async () => ({ Component: (await import('@/pages/audit/HistoryPage')).HistoryPage }) },
+      { path: 'audit/reviews/:exportId?', lazy: async () => ({ Component: (await import('@/pages/audit/ReviewRecordPage')).ReviewRecordPage }) },
+      { path: 'audit/reports', lazy: async () => ({ Component: (await import('@/pages/audit/ReportsPage')).ReportsPage }) },
       { path: '*', element: <Placeholder name="Not found" /> },
     ],
   },
