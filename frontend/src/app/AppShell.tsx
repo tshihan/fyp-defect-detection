@@ -18,7 +18,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'QA workflow', items: [
     { to: '/inspect', label: 'Inspect', icon: Microscope },
     { to: '/review/queue', label: 'Review queue', icon: Send },
-    { to: '/review/progress', label: 'Review progress', icon: ClipboardCheck },
+    { to: '/review/progress', label: 'Review inbox', icon: ClipboardCheck },
   ] },
   { group: 'Records', items: [
     { to: '/audit/history', label: 'Inspection history', icon: History },

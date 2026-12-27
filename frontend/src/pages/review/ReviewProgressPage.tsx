@@ -22,6 +22,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDate, plural } from '@/lib/format'
+import { ReviewInbox } from './ReviewInbox'
 
 const CARD_PAGE = 8
 const ROW_PAGE = 20
@@ -143,7 +144,12 @@ export function ReviewProgressPage() {
   const [search] = useSearchParams()
   const { domain } = useApp()
   const run = search.get('run') || undefined
-  return <ReviewProgressView key={JSON.stringify([domain, run])} domain={domain} run={run} />
+  return run ? <ReviewProgressView key={`${domain}:${run}`} domain={domain} run={run} /> : <ReviewInbox />
+}
+
+export function ProjectReviewPage() {
+  const { domain } = useApp()
+  return <ReviewProgressView key={domain} domain={domain} />
 }
 
 function ReviewProgressView({ domain, run }: { domain: string; run?: string }) {
@@ -179,11 +185,11 @@ function ReviewProgressView({ domain, run }: { domain: string; run?: string }) {
   return (
     <>
       {run && <InspectionWorkflow step="Review & collect" />}
-      <PageHeader title="Review progress" subtitle={run
+      <PageHeader title={run ? "Inspection review" : "Project-wide reviews"} subtitle={run
         ? `Inspection ${formatDate(details?.run_time) || run}${details?.input_folder ? ` · ${details.input_folder}` : ''}`
         : 'Track the Label Studio reviews for this product and collect saved corrections.'}>
         {run && <AppLink to={`/inspect/runs/${run}`} className={buttonVariants({ variant: 'outline' })}>Inspection results</AppLink>}
-        {run && <AppLink to="/review/progress" className={buttonVariants({ variant: 'ghost' })}>All reviews</AppLink>}
+        <AppLink to="/review/progress" className={buttonVariants({ variant: 'ghost' })}>Back to review inbox</AppLink>
       </PageHeader>
       <Async query={progress}>
         {(p) => {
@@ -196,10 +202,10 @@ function ReviewProgressView({ domain, run }: { domain: string; run?: string }) {
           if (!p.queued) return <InspectionAction title={run && details?.has_review_queue
             ? 'No tasks linked to this inspection' : 'No images have been sent for review'}
             actions={<AppLink to={run && details?.has_review_queue ? '/review/progress' : queuePath} className={buttonVariants()}>
-              {run && details?.has_review_queue ? 'View all reviews' : 'Open review queue'}
+              {run && details?.has_review_queue ? 'Open review inbox' : 'Open review queue'}
             </AppLink>}>
             {run && details?.has_review_queue
-              ? 'Images sent from an earlier inspection are listed under All reviews.'
+              ? 'If these images already went to Label Studio, you can find their original inspection in the inbox.'
               : 'Choose images in the review queue to send them to Label Studio.'}
           </InspectionAction>
 
@@ -216,7 +222,7 @@ function ReviewProgressView({ domain, run }: { domain: string; run?: string }) {
                       <ExternalLink data-icon="inline-start" /> {waiting ? 'Open next review in Label Studio' : 'Open Label Studio project'}
                     </a>}
                     {ready && <Button onClick={start} disabled={busy}>
-                      <Download data-icon="inline-start" /> Collect {plural(p.not_collected, 'new correction')}
+                      <Download data-icon="inline-start" /> Collect {plural(p.not_collected, 'new correction')}{!run && ' across this project'}
                     </Button>}
                     {waiting && refresh}
                   </>

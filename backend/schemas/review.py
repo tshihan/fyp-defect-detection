@@ -59,6 +59,13 @@ class QueuePreview(Api):
     queue: list[QueueItem]
 
 
+class ReviewInspection(Api):
+    run: str
+    queued: int
+    remaining: int
+    not_collected: int
+
+
 class ReviewProgress(Api):
     online: bool
     project_found: bool
@@ -71,6 +78,7 @@ class ReviewProgress(Api):
     already_collected: int
     project_url: str | None = None
     next_task_url: str | None = None
+    inspections: list[ReviewInspection] = Field(default_factory=list)
 
 
 class CorrectionItem(Api):

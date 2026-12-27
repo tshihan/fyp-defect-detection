@@ -1330,6 +1330,17 @@ export interface components {
             /** Seed */
             seed: number;
         };
+        /** ReviewInspection */
+        ReviewInspection: {
+            /** Run */
+            run: string;
+            /** Queued */
+            queued: number;
+            /** Remaining */
+            remaining: number;
+            /** Not Collected */
+            not_collected: number;
+        };
         /** ReviewProgress */
         ReviewProgress: {
             /** Online */
@@ -1354,6 +1365,8 @@ export interface components {
             project_url?: string | null;
             /** Next Task Url */
             next_task_url?: string | null;
+            /** Inspections */
+            inspections?: components["schemas"]["ReviewInspection"][];
         };
         /** Reviewer */
         Reviewer: {

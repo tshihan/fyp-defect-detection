@@ -109,7 +109,7 @@ function RunView({ run }: { run: S['RunDetail'] }) {
         <InspectionAction title={run.has_review_queue ? 'Continue this review' : run.defect_images ? 'Choose images for review' : 'No detections above the threshold'}
           actions={<AppLink to={`/review/${run.has_review_queue ? 'progress' : 'queue'}?run=${run.run}&product=${run.domain ?? ''}`}
             className={buttonVariants({ variant: run.defect_images || run.has_review_queue ? 'default' : 'outline' })}>
-            <Send data-icon="inline-start" /> {run.has_review_queue ? 'View review progress' : run.defect_images ? 'Choose images for review' : 'Choose a spot check'}
+            <Send data-icon="inline-start" /> {run.has_review_queue ? 'Open inspection review' : run.defect_images ? 'Choose images for review' : 'Choose a spot check'}
           </AppLink>}>
           {run.has_review_queue ? 'See what is waiting in Label Studio and collect reviews that are ready.'
             : run.defect_images ? 'Check which images to send to Label Studio with the AI’s boxes.'

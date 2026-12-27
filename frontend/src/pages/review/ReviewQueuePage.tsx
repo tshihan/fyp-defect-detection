@@ -68,8 +68,8 @@ function ManualPicker({ all, value, onChange }: { all: string[]; value: string[]
 function SentPanel({ run, sent, onAgain, outcome }: { run: string; sent: S['SentStatus']; onAgain: () => void; outcome: SendOutcome | null }) {
   return (
     <div className="space-y-3 rounded-xl border p-4">
-      <InspectionAction title="Continue in review progress"
-        actions={<AppLink to={`/review/progress?run=${run}`} className={buttonVariants()}>View review progress</AppLink>}>
+      <InspectionAction title="Continue this inspection"
+        actions={<AppLink to={`/review/progress?run=${run}`} className={buttonVariants()}>Open inspection review</AppLink>}>
         Open the pending task in Label Studio from there, then return to collect the saved review.
       </InspectionAction>
       <h2 className="flex items-center gap-2 font-semibold"><History className="size-4 text-pass" /> Last send</h2>

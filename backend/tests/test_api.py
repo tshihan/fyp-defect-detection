@@ -175,7 +175,13 @@ def test_review_progress_filters_to_inspection_and_links_to_its_pending_task(cli
     scoped = client.get("/api/review/steel/progress?run=selected").json()
     assert scoped["queued"] == 2 and scoped["remaining"] == 1 and scoped["not_collected"] == 1
     assert scoped["next_task_url"] == "http://localhost:8080/projects/2/data/?task=10"
-    assert client.get("/api/review/steel/progress").json()["queued"] == 3
+    assert scoped["inspections"] == []
+    overview = client.get("/api/review/steel/progress").json()
+    assert overview["queued"] == 3
+    assert {item["run"]: item for item in overview["inspections"]} == {
+        "other": {"run": "other", "queued": 1, "remaining": 1, "not_collected": 0},
+        "selected": {"run": "selected", "queued": 2, "remaining": 1, "not_collected": 1},
+    }
 
 
 def test_collect_runs_the_import_script(client, monkeypatch):

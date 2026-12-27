@@ -7,6 +7,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import defaultdict
 from datetime import datetime, timedelta
 
 from backend import settings
@@ -64,6 +65,22 @@ def _ts(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def _review_counts(tasks: list[dict], collected: dict) -> dict:
+    reviewed = [task for task in tasks if task["total_annotations"] > 0]
+    skipped = sum(not task["total_annotations"] and task["cancelled_annotations"] > 0 for task in tasks)
+
+    # The task list has no annotation timestamps. Its updated_at is slightly later than the annotation.
+    new = sum(
+        task["id"] not in collected
+        or _ts(task["updated_at"]) > max(map(_ts, collected[task["id"]])) + timedelta(seconds=5)
+        for task in reviewed
+    )
+    return {
+        "queued": len(tasks), "reviewed": len(reviewed), "remaining": len(tasks) - len(reviewed) - skipped,
+        "skipped": skipped, "not_collected": new, "already_collected": len(reviewed) - new,
+    }
+
+
 def review_progress(cfg: dict, project_title: str, domain: str, run: str | None):
     """Counts and links for the project or a single inspection, if the project exists."""
     projects = ls_get(cfg, "/api/projects/?page_size=100")["results"]
@@ -73,25 +90,22 @@ def review_progress(cfg: dict, project_title: str, domain: str, run: str | None)
     tasks = ls_get(cfg, f"/api/tasks/?project={project['id']}&page_size=10000")["tasks"]
     review = [t for t in tasks if "review_reasons" in (t.get("data") or {})
               and (run is None or t["data"].get("source_run") == run)]
-    reviewed = [t for t in review if t["total_annotations"] > 0]
-    pending = [t for t in review if not t["total_annotations"] and not t["cancelled_annotations"]]
-
+    next_task = next((t for t in review if not t["total_annotations"] and not t["cancelled_annotations"]), None)
     collected = collected_reviews(domain)
-    # The task list has no annotation timestamps; the task's own updated_at lands a few ms after
-    # its annotation is saved, so allow a margin before calling it a later edit
-    new = sum(
-        t["id"] not in collected
-        or _ts(t["updated_at"]) > max(map(_ts, collected[t["id"]])) + timedelta(seconds=5)
-        for t in reviewed
-    )
     project_url = f"{cfg['LS_URL'].rstrip('/')}/projects/{project['id']}/data/"
-    return {
-        "queued": len(review), "reviewed": len(reviewed), "remaining": len(pending),
-        "skipped": len(review) - len(reviewed) - len(pending),
-        "not_collected": new, "already_collected": len(reviewed) - new,
+    result = {
+        **_review_counts(review, collected),
         "project_url": project_url,
-        "next_task_url": f"{project_url}?task={pending[0]['id']}" if pending else None,
+        "next_task_url": f"{project_url}?task={next_task['id']}" if next_task else None,
     }
+    if run is None:
+        groups = defaultdict(list)
+        for task in review:
+            source_run = task["data"].get("source_run")
+            if isinstance(source_run, str) and source_run:
+                groups[source_run].append(task)
+        result["inspections"] = [{"run": key, **_review_counts(group, collected)} for key, group in groups.items()]
+    return result
 
 
 def progress(domain: str, run: str | None = None) -> dict:

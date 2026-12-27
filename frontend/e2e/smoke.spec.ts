@@ -19,7 +19,7 @@ const ROUTES = [
   ['/inspect', 'Inspect'],
   ['/inspect/conveyor', 'Conveyor demo'],
   ['/review/queue', 'Review queue'],
-  ['/review/progress', 'Review progress'],
+  ['/review/progress', 'Review inbox'],
   ['/review/retrain', 'Retrain'],
   ['/audit/quality', ''],
   ['/audit/history', ''],
@@ -127,8 +127,8 @@ test('review progress and retrain show their status', async ({ page, request }) 
   await expect(page.getByRole('heading', { name: 'Training history' })).toBeVisible()
   test.skip(!ls.online, 'Label Studio is offline')
   await page.goto('/review/progress?product=steel')
-  await expect(page.getByRole('heading', { name: 'Review progress', level: 1 })).toBeVisible()
-  await expect(page.getByText('Awaiting review', { exact: true }).or(page.getByText('No images have been sent for review', { exact: true }))).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Review inbox', level: 1 })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Inspections in review' }).or(page.getByText('No inspections in review', { exact: true }))).toBeVisible()
 })
 
 test('inspection history: picking another inspection updates the page', async ({ page }) => {

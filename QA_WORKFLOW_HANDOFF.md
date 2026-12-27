@@ -27,10 +27,19 @@ Make the FYP's inspection → manual correction → retraining workflow easy to 
 - The working tree already contained unrelated documentation edits and untracked files when this branch was created. Keep them out of UX commits.
 - The user accesses the dev frontend at `http://localhost:5173`. It proxies API requests to FastAPI at port 8000. Label Studio uses port 8080.
 
+## Review navigation follow-up
+
+- QA feedback: the sidebar and the inspection button both led to similar-looking review screens, so it was hard to tell whether collection covered the project or the current inspection.
+- The sidebar now opens the Review inbox, a list with one row per inspection and pending or ready counts. An inbox row and Open inspection review from results or the queue reach the same inspection detail. That detail shows the inspection identity, opens its exact Label Studio task, and collects only its corrections.
+- Project-wide tools sit behind a separate expandable section in the inbox. This keeps bulk collection and access to legacy tasks without an inspection link available.
+- Verification: real Chromium sessions opened both entry paths with two Steel inspections, collected one while the other remained ready, checked project-wide tools, and checked both views at 390 px. The inbox also opened on the local dev app at port 5173.
+- `bash scripts/check.sh` passed against the copied baseline fixtures (42 backend tests plus lint and type checks). Two pre-existing fixture-sensitive tests failed against the live workspace's newest one-image steel run and passed on the baseline records. The workspace data was kept intact.
+- Evidence and the browser verification script are in `/private/tmp/fyp-inbox.FTRBWj` on this machine.
+
 ## Resume here
 
 1. Read this handoff and check the current branch, status, and recent commits.
-2. The planned technical QA is complete. The remaining step is the user’s walkthrough. Start on Inspect, open one inspection, follow the review queue, and check whether the button to open the Label Studio task is obvious. Use an isolated copy for any review writes or training.
+2. Walk through both review entrances with the user. The sidebar should make inspection selection obvious, and the results button should go directly to its inspection. Use an isolated copy for any review writes or training.
 3. Preserve the current UI until the user explicitly requests a change. Keep annotation in Label Studio and retraining on its own page.
 4. Run `bash scripts/check.sh` and verify the affected journey in a browser after changes. Update the handoff with the next checkpoint.
 

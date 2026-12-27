@@ -144,8 +144,8 @@ function RunDetail({ d, domain }: { d: S['HistoryDetail']; domain: string }) {
       <StatusBar parts={parts} active={filter} onSelect={setFilter} />
       {d.waiting > 0 && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          Reviews done in Label Studio count once they're collected on Review progress.
-          <AppLink to="/review/progress" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">Go to Review progress <ArrowRight className="size-3.5" /></AppLink>
+          Reviews done in Label Studio count once they are collected for this inspection.
+          <AppLink to={`/review/progress?run=${d.run}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">Open inspection review <ArrowRight className="size-3.5" /></AppLink>
         </p>
       )}
       <Technical t={d.technical} />
