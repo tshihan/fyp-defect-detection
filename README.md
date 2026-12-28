@@ -80,7 +80,7 @@ pip install -r requirements.txt
 ./start_all.sh
 ```
 
-This starts Label Studio, the API, and the Vite development server at [http://localhost:5173](http://localhost:5173). Frontend edits update automatically, and backend Python changes trigger an API reload. The backend must run from `.venv` (retraining reuses its Python).
+This starts Label Studio, the API, and the Vite development server at [http://localhost:5173](http://localhost:5173). Frontend edits update automatically, and backend Python changes trigger an API reload. The backend must run from `.venv` (retraining reuses its Python). Vite rebuilds its dependency cache on each startup; refresh any open app tabs after restarting the services.
 
 **Development** — start all services with live reload:
 

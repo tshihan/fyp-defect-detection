@@ -105,7 +105,8 @@ for _ in $(seq 1 30); do
 done
 
 if [[ "$MODE" == "--dev" ]]; then
-  (cd "$REPO_ROOT/frontend" && exec pnpm exec vite --strictPort) &
+  # Rebuild Vite's generated dependency cache on startup to avoid stale chunks.
+  (cd "$REPO_ROOT/frontend" && exec pnpm exec vite --strictPort --force) &
   VITE_PID=$!
   echo "  Development app → http://localhost:5173 (frontend and backend auto-reload)"
 else
