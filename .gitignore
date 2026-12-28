@@ -7,6 +7,7 @@ frontend/dist/
 .ruff_cache/
 frontend/test-results/
 frontend/playwright-report/
+.DS_Store
 
 # Python bytecode
 __pycache__/
