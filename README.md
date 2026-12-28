@@ -1,173 +1,106 @@
 # Automated Annotation and Continuous Learning Pipeline for Industrial Defect Detection
 
-Final Year Project — end-to-end pipeline that combines YOLO-based defect detection, human-in-the-loop annotation, active learning, and incremental model retraining for industrial surface inspection.
+A Final Year Project for inspecting printed circuit boards (PCBs) and steel surfaces. YOLO11 detects defects, reviewers verify and correct selected predictions in Label Studio, and the app uses collected corrections to fine-tune and evaluate the active model. The web app uses React, TypeScript, and Vite with a FastAPI backend.
 
----
+| Module | What you can do |
+| --- | --- |
+| 1. Inspection | Run batch inference on uploads or local images, view pass/defect results and bounding boxes, generate an inspection PDF, and simulate a conveyor. |
+| 2. Human review and retraining | Queue uncertain detections, spot checks, and manually selected images. Review model predictions in Label Studio, collect corrections, and compare fine-tuning runs with and without reviewer corrections. |
+| 3. Audit and reporting | Browse inspection history, compare model and reviewer boxes, view model scores and recorded benchmarks, and export an audit PDF or CSV/JSON tables. |
 
-## Project Status
+## Quickstart
 
-| Module | Description | Status |
-|--------|-------------|--------|
-| **Module 1** | Automated inference — batch prediction, conveyor simulation, PDF reporting | ✅ Complete |
-| **Module 2** | Human-in-the-loop correction — Label Studio annotation workflow | 🚧 Not started |
-| **Module 3** | Report generation — audit reports, detection logs, performance summaries | 🚧 Not started |
-
----
-
-## Module 1 — What's Implemented
-
-### Models
-Two trained YOLO models are included:
-
-| Model | File | Dataset | Defect Classes |
-|-------|------|---------|----------------|
-| PCB | `data/models/pcb_best.pt` | PCB defect dataset | missing hole, mouse bite, open circuit, short, spur, spurious copper |
-| Steel Surface | `data/models/steel_best.pt` | NEU surface defect dataset | crazing, inclusion, patches, pitted surface, rolled-in scale, scratches |
-
-### Scripts (`backend/inference/`)
-
-| Script | What it does |
-|--------|-------------|
-| `predict_single_image.py` | Run inference on a single image |
-| `predict_batch_images.py` | Run inference on a folder of images, save annotated outputs + `results.json` |
-| `simulate_conveyor.py` | OpenCV window simulation of a real-time conveyor belt inspection line |
-| `run_inference_pipeline.py` | End-to-end: batch inference → PDF audit report in one command |
-| `generate_report.py` | Generate a PDF report from an existing `results.json` |
-
-### Web app (`backend/` + `frontend/`)
-A FastAPI backend and a React frontend, one page per task (left navigation, product / folder / confidence in a top bar and in the URL):
-
-- **Inspect** — upload images or pick an input folder, run the detector, see pass / defect per image, open any image with its boxes, build a PDF report. Every run has its own link (`/inspect/runs/<run>`)
-- **Conveyor demo** — images stream through the detector one at a time with adjustable speed
-- **Review queue / Review progress / Retrain** — send doubtful detections to Label Studio, collect the corrections, retrain and compare (Module 2)
-- **AI quality / Inspection history / Human review record / Reports** — model scores, every inspection and human review on record, audit PDF and table exports (Module 3)
-
----
-
-## What's Not Yet Implemented
-
-### Module 2 — Human-in-the-Loop Correction
-- Label Studio integration for routing low-confidence / flagged detections to human annotators
-- Expert review queue and annotation task management
-- Corrected annotation export back into the training pipeline
-
-### Module 3 — Report Generation
-- Automated audit reports covering detection logs and bounding box exports
-- Model performance summaries and version comparisons
-- Annotator IDs and review timestamps
-
----
-
-## Setup
-
-### Prerequisites
-- Python 3.10+
-- [`uv`](https://github.com/astral-sh/uv) (recommended) or `pip`
-
-### Install Dependencies
+Run the commands from the repository root. Use Python 3.12, Node.js 24, and pnpm. The commands below use [uv](https://docs.astral.sh/uv/) and keep the app and Label Studio in separate virtual environments.
 
 ```bash
-# Using uv (recommended)
-uv pip install -r requirements.txt
-
-# Or using pip
-pip install -r requirements.txt
+uv venv .venv --python 3.12
+uv pip install --python .venv/bin/python -r requirements.txt
+uv venv .venv-labelstudio --python 3.12
+uv pip install --python .venv-labelstudio/bin/python label-studio label-studio-sdk
+pnpm -C frontend install --frozen-lockfile
 ```
 
-### Run the web app
+Place your trained checkpoints in `data/models/`. The checked-in [model registry](data/models/registry.json) selects the active checkpoint for each product. The weight files and images are stored locally and are excluded from Git.
+
+| Product | Training dataset | Baseline checkpoint | Active in the checked-in registry |
+| --- | --- | --- | --- |
+| PCB | [DeepPCB](backend/notebooks/deepPCB_yolov11_training.ipynb) | `pcb_best.pt` | `pcb_best.pt` |
+| Steel Surface | [NEU-DET](backend/notebooks/steel_defect_yolov11_training.ipynb) | `steel_best.pt` | `steel_v2.pt` |
+
+For a baseline-only Steel setup, set `steel.current` to `steel_best.pt` in your local registry. Upload images from **Inspect** or place images in `data/input_images/pcb/` or `data/input_images/steel/` for folder-based inspection and the conveyor demo.
 
 ```bash
 ./start_all.sh
 ```
 
-This starts Label Studio, the API, and the Vite development server at [http://localhost:5173](http://localhost:5173). Frontend edits update automatically, and backend Python changes trigger an API reload. The backend must run from `.venv` (retraining reuses its Python). Vite rebuilds its dependency cache on each startup; refresh any open app tabs after restarting the services.
+- **Web app.** [http://localhost:5173](http://localhost:5173), with frontend and backend live reload. Vite rebuilds its dependency cache on startup. Refresh any open app tabs after restarting.
+- **API docs.** [http://localhost:8000/docs](http://localhost:8000/docs).
+- **Label Studio.** [http://localhost:8080](http://localhost:8080). The first launch creates login credentials in `data/.env`. Startup logs are in `data/labelstudio/labelstudio.log`.
 
-**Development** — start all services with live reload:
-
-```bash
-pnpm -C frontend install --frozen-lockfile  # once, or after dependencies change
-./start_all.sh
-```
-
-For a built, single-server demo, run `./start_all.sh --demo` and open [http://localhost:8000](http://localhost:8000). That mode builds the frontend when needed and does not provide frontend hot reload.
-
-**Checks**
+To enable human review, create the PCB and Steel review projects once while Label Studio is running. Run this in a second terminal from the repository root.
 
 ```bash
-scripts/check.sh        # ruff, pytest (services + API), generated API types, tsc, oxlint
-pnpm -C frontend e2e    # builds the frontend, then Playwright smoke tests against the real backend and models
-scripts/gen_api.sh      # regenerate frontend/src/api/schema.d.ts after changing the API
+.venv-labelstudio/bin/python -m backend.review.setup_labelstudio_projects
 ```
 
----
+For a built demo, use `./start_all.sh --demo` and open [http://localhost:8000](http://localhost:8000). FastAPI serves the frontend build, and the launcher starts Label Studio alongside it.
 
-## CLI Usage (Module 1)
+## Inspect, review, and collect
 
-Run every command from the repository root, with the main virtual environment (`.venv`). The scripts are
-modules of the `backend` package, so they are started with `python -m`:
+1. In **Inspect**, choose a product and upload images or select an input folder. Open the run to see pass/defect results, inspect individual boxes, or build an inspection PDF. Choose **Choose images for review** or **Choose a spot check** to review the run.
+2. In **Review queue**, check the suggested images. You can adjust the doubtful confidence range and spot-check rate, add images manually, and exclude suggestions. The queue uses boxes recorded during inspection. If you need a lower review threshold than the run used, rerun the inspection at that lower confidence.
+3. Choose **Send & open in Label Studio** to open the first available review task in a new tab, or **Send only** to queue the images. In Label Studio, verify the suggested boxes, add or correct boxes as needed, and submit the annotation.
+4. Return to the **Review inbox**, open the inspection, and collect its new corrections. The app also collects edits to previously collected annotations. **Human review record** shows the original and final boxes with reviewer names and timestamps.
+5. Use **Inspection history** to reopen past runs, **AI quality** to see model scores and recorded benchmarks, and **Reports** to generate an audit PDF or download the CSV/JSON tables.
 
-### Single Image Prediction
+## Retrain and compare
+
+For retraining and the reproducible production-pool demo, place the version 1 Roboflow YOLO11 exports in the folders below. Each export should have `train/`, `valid/`, and `test/` splits with images and labels. The linked notebooks above identify the dataset versions.
+
+| Product | Dataset folder |
+| --- | --- |
+| PCB | `data/datasets/DeepPCB.v1-raw.yolov11/` |
+| Steel Surface | `data/datasets/neu-steel-defect-dataset.v1i.yolov11/` |
+
+Build the production-pool image folders from the checked-in lists. Pass `--domain pcb` or `--domain steel` if you set up only one product.
+
 ```bash
-python -m backend.inference.predict_single_image --model data/models/pcb_best.pt --image data/input_images/pcb/<image>.jpg --conf 0.5
+.venv/bin/python -m backend.review.make_production_pool
 ```
 
-### Batch Prediction
-```bash
-# PCB
-python -m backend.inference.predict_batch_images --model data/models/pcb_best.pt --input data/input_images/pcb --conf 0.5
+Inspect and review images from `pcb_pool` or `steel_pool` to produce corrections for the demo. The pool comes from the original validation split and is held out of retraining validation. Corrections from the test split and from the remaining validation images are excluded from training.
 
-# Steel
-python -m backend.inference.predict_batch_images --model data/models/steel_best.pt --input data/input_images/steel --conf 0.5
+Open **Retrain** to check readiness and see training progress. **Run comparison** fine-tunes the current model without reviewer corrections and records a control result. Use the same base checkpoint and epoch count for the comparison and the correction-based run. **Retrain** requires new eligible corrections. It compares the new model with the active one on the fixed test split and activates the new checkpoint if all promotion checks pass. The registry records model versions and training outcomes.
+
+### Optional Lightning AI Studio GPU
+
+Training runs locally by default. To use a Lightning AI Studio for both **Retrain** and **Run comparison**:
+
+1. Start the Studio on a GPU. Put its SSH host alias or `user@host` in `data/lightning-ssh-host`. Check the connection with `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes your-ssh-host true`, replacing `your-ssh-host` with your destination.
+2. In the Studio terminal, create the training environment.
+
+   ```bash
+   mkdir -p ~/fyp-retraining
+   cd ~/fyp-retraining
+   python -m venv --system-site-packages .venv
+   .venv/bin/python -m pip install ultralytics==8.4.60
+   ```
+
+The app uploads the training files for the selected product, streams progress, and downloads the completed checkpoint and metrics. The Studio log is at `~/fyp-retraining/jobs/<job>/training.log`. If the Studio cannot be reached or prepared before training begins, the job runs locally. Remove `data/lightning-ssh-host` to always train locally.
+
+To let the app start a sleeping Studio, install the Lightning CLI locally and run `lightning login`. The app looks for `lightning` on `PATH` or at `data/lightning-cli/lightning`. Create `data/lightning-studio.json` with your Studio settings.
+
+```json
+{"teamspace": "my-teamspace", "studio": "my-studio", "machine": "T4"}
 ```
 
-### Conveyor Simulation
-```bash
-python -m backend.inference.simulate_conveyor --model data/models/pcb_best.pt --input data/input_images/pcb --conf 0.5 --fps 2
-```
+## Repository layout
 
-Window controls: `space` pause/resume · `s` save frame · `q` quit
-
-### Full Inference Pipeline
-```bash
-# PCB
-python -m backend.inference.run_inference_pipeline --model data/models/pcb_best.pt --input data/input_images/pcb --conf 0.5
-
-# Steel
-python -m backend.inference.run_inference_pipeline --model data/models/steel_best.pt --input data/input_images/steel --conf 0.5
-```
-
-Outputs are saved to `data/output_images/<timestamp>/` and `data/inspection_reports/`.
-
----
-
-## Project Structure
-
-```
-fyp-defect-detection/
-├── backend/                         # Everything Python
-│   ├── main.py, settings.py         # FastAPI app and paths
-│   ├── routers/ schemas/ services/  # The web API; services compute every number and sentence
-│   ├── jobs.py, model_cache.py, retrain_job.py
-│   ├── dataset_config.py            # Per-product settings and data paths, shared by everything
-│   ├── inference/                   # Module 1: predict, conveyor simulation, benchmark, PDF report, COMMANDS.md
-│   ├── review/                      # Module 2: review queue, Label Studio export/import, retrain, production pool
-│   ├── audit/                       # Module 3: audit tables, CSV/JSON export, audit PDF
-│   ├── notebooks/                   # YOLO training notebooks (run on Lightning AI)
-│   └── tests/                       # pytest: services + API
-├── frontend/                        # React + TypeScript (Vite, Tailwind, shadcn/ui), Playwright tests in e2e/
-├── data/                            # Everything generated or downloaded; ignored by git except two small files
-│   ├── models/                      # pcb_best.pt, steel_best.pt, steel_v2.pt, registry.json (tracked)
-│   ├── input_images/                # pcb/ steel/ + the production pools and uploads
-│   ├── output_images/               # One folder per inspection run: annotated images + results.json
-│   ├── inspection_reports/          # Inspection PDFs
-│   ├── corrections/                 # Reviewed images and labels collected from Label Studio
-│   ├── production_pool/             # The fixed pool lists (tracked)
-│   ├── retrain_runs/                # Training runs and the background job log
-│   ├── audit_reports/ audit_exports/
-│   ├── labelstudio/                 # Label Studio's own database and media
-│   ├── datasets/                    # Roboflow training datasets
-│   └── .env                         # Label Studio URL, login, API token (created on first start)
-├── scripts/                         # check.sh, gen_api.sh, start_labelstudio.sh
-├── start_all.sh                     # Label Studio + web app on :8000
-└── requirements.txt                 # Project dependencies
-```
+| Path | Contents |
+| --- | --- |
+| `backend/inference/`, `backend/review/`, `backend/audit/` | Inference and benchmarking, Label Studio integration and retraining, audit reports and exports |
+| `backend/routers/`, `backend/services/`, `backend/schemas/` | FastAPI endpoints, workflow logic, and API schemas |
+| `backend/dataset_config.py`, `backend/notebooks/` | Product settings, class lists, dataset paths, and baseline training notebooks |
+| `frontend/` | React app, generated API types, and Playwright smoke tests |
+| `data/` | Model registry and pool lists, plus local datasets, images, checkpoints, Label Studio state, corrections, training runs, and reports |
+| `scripts/` | Label Studio launcher, checks, and API type generation |
