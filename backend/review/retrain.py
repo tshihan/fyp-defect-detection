@@ -263,7 +263,8 @@ def latest_control(entry, base_file):
 
 
 # ── Main ───────────────────────────────────────────────────────────────────────
-def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, promote, control):
+def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, promote, control,
+            *, defer_benchmark=False):
     started = datetime.now()
     kind = "control" if control else "retrain"
     run_dir = RETRAIN_RUNS_DIR / f"{domain}_{kind}_{started.strftime('%Y-%m-%d_%H%M%S')}"
@@ -370,19 +371,22 @@ def retrain(domain, epochs, device, corrections_dir, min_corrections, dry_run, p
         print(f"  ❌ not promoted, {base_file} stays current")
     print(f"  recorded in {REGISTRY_PATH.relative_to(REGISTRY_PATH.parents[2])}")
 
-    if new_file:
-        # Speed + suggested threshold for the new version (backend/inference/benchmark_model.py)
-        try:
-            from backend.inference.benchmark_model import benchmark
+    if new_file and not defer_benchmark:
+        benchmark_promoted(domain, new_file, run_dir.name)
 
-            benchmark(domain, new_file)
-        except (Exception, SystemExit) as exc:
-            message = str(exc) or type(exc).__name__
-            print(f"  Benchmark failed after activating {new_file}: {message}", file=sys.stderr)
-            registry = load_registry()
-            run_record = next(r for r in registry[domain]["runs"] if r["run"] == run_dir.name)
-            run_record["benchmark_error"] = message
-            save_registry(registry)
+
+def benchmark_promoted(domain, model_file, run_id):
+    try:
+        from backend.inference.benchmark_model import benchmark
+
+        benchmark(domain, model_file)
+    except (Exception, SystemExit) as exc:
+        message = str(exc) or type(exc).__name__
+        print(f"  Benchmark failed after activating {model_file}: {message}", file=sys.stderr)
+        registry = load_registry()
+        run_record = next(r for r in registry[domain]["runs"] if r["run"] == run_id)
+        run_record["benchmark_error"] = message
+        save_registry(registry)
 
 
 def main():
@@ -399,9 +403,12 @@ def main():
     parser.add_argument("--control", action="store_true",
                         help="Same fine-tune without any corrections, to measure the effect of extra "
                              "training alone (never promoted). Use the same --epochs as the real run.")
+    parser.add_argument("--defer-benchmark", action="store_true",
+                        help="Benchmark the promoted model after transferring it to the inspection machine")
     args = parser.parse_args()
     retrain(args.domain, args.epochs, args.device, args.corrections_dir.resolve(),
-            args.min_corrections, args.dry_run, not args.no_promote, args.control)
+            args.min_corrections, args.dry_run, not args.no_promote, args.control,
+            defer_benchmark=args.defer_benchmark)
 
 
 if __name__ == "__main__":

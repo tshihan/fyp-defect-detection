@@ -1,6 +1,4 @@
-"""The retraining job (Phase 6). Training takes about an hour, so review/retrain.py runs as a detached
-background process. Its state lives in data/retrain_runs/job.json plus a log file, so it survives page
-refreshes and backend restarts. It is started with sys.executable, so the backend must run from .venv."""
+"""Detached training jobs and their logs, for Lightning Studio and local retraining."""
 import json
 import os
 import re
@@ -58,9 +56,8 @@ def start(domain: str, kind: str, epochs: int) -> dict:
     RETRAIN_RUNS_DIR.mkdir(parents=True, exist_ok=True)
     started = datetime.now()
     log = RETRAIN_RUNS_DIR / f"{domain}_{kind}_{started:%Y-%m-%d_%H%M%S}.log"
-    cmd = [sys.executable, "-u", "-m", "backend.review.retrain", "--domain", domain, "--epochs", str(epochs)]
-    if kind == "control":
-        cmd.append("--control")
+    cmd = [sys.executable, "-u", "-m", "backend.review.lightning_retrain",
+           domain, kind, str(epochs), started.isoformat(timespec="seconds")]
     script = f'{shlex.join(cmd)} > {shlex.quote(str(log))} 2>&1; echo "__EXIT__ $?" >> {shlex.quote(str(log))}'
     proc = subprocess.Popen(["/bin/sh", "-c", script], cwd=settings.ROOT, start_new_session=True)
     job = {"pid": proc.pid, "domain": domain, "kind": kind, "epochs": epochs,
